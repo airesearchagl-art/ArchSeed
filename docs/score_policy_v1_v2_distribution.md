@@ -160,3 +160,11 @@ that approach changes component semantics, its future production form is a
 Policy 3.0 candidate with a new breakdown schema, not an implemented v2 patch.
 Ranking remains blocked until the replacement policy is implemented and
 validated on broader multi-model data including repaired and partial outcomes.
+
+The follow-up
+[Additional Candidate Quality Metrics Design](candidate_quality_metrics_extension_design.md)
+tested opening distribution, collision, bounds, level-reference, and
+compactness observations against the same saved nine candidates. Some values
+varied between prompt sessions, but every Metric had one unique value within
+each session. This preserves the decision to defer Score Policy 3.0 and Ranking
+until production Metric expansion and broader data collection are complete.
