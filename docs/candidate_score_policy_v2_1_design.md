@@ -238,10 +238,10 @@ components. Unknown repair severity is never inferred.
 | disconnected geometry | Not represented by current rectangular model | Exclude |
 | near-duplicate geometry | Requires a tolerance policy | Separate design required |
 
-The recommended next Metric phase is opening distribution, duplicate/overlap,
-position bounds, and wall/level consistency. These are deterministic and
-prompt-independent. None is implemented here. Their data availability,
-tolerance boundaries, fixture behavior, and saved-data trial are evaluated in
+The recommended next Metric phase covers deterministic, prompt-independent
+opening distribution, duplicate/overlap, position bounds, and wall/level
+consistency observations. None is implemented here; data availability,
+tolerances, fixture behavior, and the saved-data trial are documented in
 [Additional Candidate Quality Metrics Design](candidate_quality_metrics_extension_design.md).
 
 ## Fixture Simulation

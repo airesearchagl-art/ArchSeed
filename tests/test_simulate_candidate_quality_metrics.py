@@ -334,6 +334,10 @@ def test_report_statistics_include_session_unique_value_counts(tmp_path: Path) -
     assert statistic["unique_value_count"] == 2
     assert statistic["minimum"] == 1
     assert statistic["maximum"] == 2
+    assert statistic["session_unique_value_count"] == {
+        "first": 1,
+        "second": 1,
+    }
 
 
 def test_candidate_session_reads_current_json_path_field(tmp_path: Path) -> None:
