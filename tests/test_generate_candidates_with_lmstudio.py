@@ -135,10 +135,15 @@ def test_generate_candidates_writes_comparison_session_and_best_json(
         config_path=CONFIG_PATH,
         output_root=tmp_path / "generated" / "candidates",
         session_root=tmp_path / "draft_sessions",
+        model_override="fixture-model",
+        prompt_id="rectangular-office",
         run_id="test-run",
     )
 
     assert session["candidate_count"] == 3
+    assert session["model_id"] == "fixture-model"
+    assert session["prompt_id"] == "rectangular-office"
+    assert session["generation_settings"]["repair_attempts"] == 1
     assert len(session["candidates"]) == 3
     assert session["selected_candidate"].endswith("candidate_02.v0.1.json")
     assert "without repair" in session["selection_reason"]
@@ -182,6 +187,8 @@ def test_generate_candidates_writes_comparison_session_and_best_json(
         "repair_stability"
     ]["points"] == 15
     summary = build_candidate_summary(saved_session)
+    assert summary["model_id"] == "fixture-model"
+    assert summary["prompt_id"] == "rectangular-office"
     assert summary["candidates"][1]["quality_score_version"] == "2.0"
     assert (
         summary["candidates"][1]["opening_quality_metrics"][

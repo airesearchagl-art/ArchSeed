@@ -85,7 +85,7 @@ The following are design questions, not implemented rules:
 
 ## Score Versioning
 
-Analysis reports use `analysis_version: "0.2"`. Legacy Candidate Quality Score
+Analysis reports use `analysis_version: "0.3"`. Legacy Candidate Quality Score
 records without explicit version metadata remain `unversioned`; the analyzer
 does not infer a version or rewrite saved data. Policy v2 records explicit score
 version, scoring policy, and breakdown schema metadata. Analysis separates

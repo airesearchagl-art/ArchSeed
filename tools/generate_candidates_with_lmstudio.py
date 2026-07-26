@@ -213,6 +213,7 @@ def generate_candidates(
     session_root: Path = DEFAULT_SESSION_ROOT,
     timeout: float = DEFAULT_TIMEOUT_SECONDS,
     model_override: str | None = None,
+    prompt_id: str | None = None,
     run_id: str | None = None,
 ) -> dict[str, Any]:
     if not MIN_CANDIDATE_COUNT <= count <= MAX_CANDIDATE_COUNT:
@@ -286,6 +287,14 @@ def generate_candidates(
 
     session = {
         "user_prompt": description,
+        "prompt_id": prompt_id,
+        "model_id": model_override or validated_config.get("model") or "auto",
+        "generation_settings": {
+            "candidate_count": count,
+            "repair_attempts": repair_attempts,
+            "temperature": validated_config.get("temperature"),
+            "max_output_tokens": validated_config.get("max_output_tokens"),
+        },
         "generator_mode": "lmstudio_local_multiple_candidates",
         "candidate_count": count,
         "candidates": candidates,
@@ -368,6 +377,9 @@ def build_candidate_summary(session: dict[str, Any]) -> dict[str, Any]:
         None,
     )
     return {
+        "prompt_id": session.get("prompt_id"),
+        "model_id": session.get("model_id"),
+        "generation_settings": session.get("generation_settings", {}),
         "candidate_count": session.get("candidate_count", len(candidates)),
         "candidates": candidates,
         "selected_candidate": selected_candidate,
@@ -519,6 +531,10 @@ def build_parser() -> argparse.ArgumentParser:
         help="Optional local LM Studio model id override.",
     )
     parser.add_argument(
+        "--prompt-id",
+        help="Optional anonymous prompt identifier stored in session metadata.",
+    )
+    parser.add_argument(
         "--timeout",
         type=float,
         default=DEFAULT_TIMEOUT_SECONDS,
@@ -553,6 +569,7 @@ def main(argv: list[str] | None = None) -> int:
             config_path=args.config,
             timeout=args.timeout,
             model_override=args.model,
+            prompt_id=args.prompt_id,
         )
         summary = build_candidate_summary(session)
         if args.summary_json is not None:

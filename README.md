@@ -419,6 +419,20 @@ report. Missing output directories are created automatically.
 python tools/analyze_candidate_scores.py --input "draft_sessions/*.summary.json" --output draft_sessions/score_analysis.json
 ```
 
+For reproducible local Opening Metrics validation, assign an anonymous prompt
+identifier and explicit local model when generating candidates:
+
+```powershell
+python tools/generate_candidates_with_lmstudio.py "small rectangular office with one door and four windows" --count 3 --repair-attempts 1 --model "ministral-3-14b-instruct-2512" --prompt-id "p1-small-office" --summary-json draft_sessions/validation-p1.summary.json
+```
+
+Session and Summary JSON record `prompt_id`, `model_id`, candidate/repair
+settings, temperature, and output-token limit. They do not record secrets.
+Analysis report version `0.3` adds model/prompt distributions, complete numeric
+statistics for Opening Metrics, null/absent counts, collision and warning rates,
+and per-session unique-value/equality observations. Generated validation data
+remains ignored by Git.
+
 The report includes candidate counts; score status, validation, and repair
 distributions; minimum, maximum, mean, median, modes, population standard
 deviation, frequencies, and 100-point concentration; session tie observations;
@@ -453,6 +467,11 @@ existing ignore rule. The analysis does not change Candidate Quality Score,
 does not affect best-candidate selection, and cannot establish regulatory
 compliance or architectural quality. Ranking remains a separate future change;
 see `docs/candidate_ranking_design.md` for the decision inputs.
+
+See
+[Opening Metrics Validation Report](docs/opening_metrics_validation_report.md)
+for the local multi-model production validation evidence and current
+next-phase decision.
 
 The first Policy v2 real-data comparison is recorded in
 [Score Policy v1/v2 Distribution Comparison](docs/score_policy_v1_v2_distribution.md).
