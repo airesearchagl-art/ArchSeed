@@ -139,3 +139,24 @@ Before Ranking is reconsidered:
 
 Ranking is not implemented by this analysis. The existing selection order
 remains `VALID`, then no repair, then generation order.
+
+## Adjustment Design Follow-up
+
+The design-only
+[Score Policy Adjustment Study](candidate_score_policy_v2_1_design.md) tested
+three alternatives without recalculating or rewriting saved scores:
+
+| Proposal | Score range | Unique scores | Top-score tie sessions | All-equal sessions |
+| --- | ---: | ---: | ---: | ---: |
+| A: continuous weighted | 91.8452-94.4175 | 3 | 1/3 | 1/3 |
+| B: gate plus continuous | 59.2262-72.0876 | 3 | 1/3 | 1/3 |
+| C: neutral baseline | 70-70 | 1 | 3/3 | 3/3 |
+
+Proposals A and B separated the three prompts but assigned equal scores to all
+candidates inside each prompt session. Proposal C did not add discrimination.
+The study recommends Proposal B's architecture only after adding deterministic
+quality metrics capable of distinguishing candidates within a session. Because
+that approach changes component semantics, its future production form is a
+Policy 3.0 candidate with a new breakdown schema, not an implemented v2 patch.
+Ranking remains blocked until the replacement policy is implemented and
+validated on broader multi-model data including repaired and partial outcomes.
