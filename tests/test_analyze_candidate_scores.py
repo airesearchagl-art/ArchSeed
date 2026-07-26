@@ -34,6 +34,7 @@ def candidate(
     warnings: list[str] | None = None,
     breakdown: dict | None = None,
     score_version: str | None = None,
+    opening_quality: dict | None = None,
 ) -> dict:
     record = {
         "candidate_index": index,
@@ -57,6 +58,8 @@ def candidate(
         record["selected"] = selected
     if score_version is not None:
         record["quality_score_version"] = score_version
+    if opening_quality is not None:
+        record["opening_quality_metrics"] = opening_quality
     return record
 
 
@@ -504,6 +507,90 @@ def test_version_partition_handles_mixed_score_and_metrics_statuses(
         "NOT_CALCULATED": 1,
         "UNKNOWN": 0,
     }
+
+
+def test_opening_quality_analysis_groups_distribution_and_collision(
+    tmp_path: Path,
+) -> None:
+    first = {
+        "opening_quality_metrics_schema_version": "1.0",
+        "calculation_status": "COMPLETE",
+        "distribution": {
+            "maximum_wall_concentration_ratio": 0.75,
+            "normalized_shannon_entropy": 0.41,
+            "gini_coefficient": 0.625,
+        },
+        "collision": {
+            "exact_duplicate_pair_count": 1,
+            "overlapping_pair_count": 2,
+            "total_overlap_area": 1000.0,
+        },
+        "missing_fields": [],
+        "warnings": [
+            {
+                "code": "EXACT_DUPLICATE_OPENINGS_DETECTED",
+                "message": "duplicate",
+            }
+        ],
+    }
+    second = {
+        "opening_quality_metrics_schema_version": "1.0",
+        "calculation_status": "PARTIAL",
+        "distribution": {
+            "maximum_wall_concentration_ratio": 0.5,
+            "normalized_shannon_entropy": 0.8,
+            "gini_coefficient": 0.25,
+        },
+        "collision": {
+            "exact_duplicate_pair_count": 0,
+            "overlapping_pair_count": 0,
+            "total_overlap_area": 0.0,
+        },
+        "missing_fields": ["$.building.openings[1].wall"],
+        "warnings": [],
+    }
+    report = report_for(
+        tmp_path,
+        (
+            "session.json",
+            [
+                candidate(1, 90, opening_quality=first),
+                candidate(2, 80, opening_quality=second),
+            ],
+            True,
+            1,
+        ),
+    )
+    analysis = report["opening_quality_analysis"]
+
+    assert analysis["candidates_with_opening_quality_metrics"] == 2
+    assert analysis["calculation_status_distribution"] == {
+        "COMPLETE": 1,
+        "PARTIAL": 1,
+    }
+    assert analysis["schema_version_distribution"] == {"1.0": 2}
+    assert analysis["collision_totals"] == {
+        "exact_duplicate_pair_count": 1,
+        "overlapping_pair_count": 2,
+        "total_overlap_area": 1000.0,
+    }
+    assert analysis["candidates_with_exact_duplicates"] == 1
+    assert analysis["candidates_with_overlaps"] == 1
+    assert analysis["distribution_statistics"][
+        "maximum_wall_concentration_ratio"
+    ]["mean"] == pytest.approx(0.625)
+    assert analysis["warning_code_frequency"] == {
+        "EXACT_DUPLICATE_OPENINGS_DETECTED": 1
+    }
+    assert analysis["missing_field_frequency"] == {
+        "$.building.openings[1].wall": 1
+    }
+    assert len(report["opening_quality_by_session"]) == 1
+    assert report["opening_quality_by_session"][0]["source_file"] == "session.json"
+    assert report["opening_quality_by_session"][0]["analysis"][
+        "collision_totals"
+    ]["overlapping_pair_count"] == 2
+    assert "Opening quality:" in print_analysis_summary(report)
 
 
 def test_warning_frequency_and_path_sanitization(tmp_path: Path) -> None:

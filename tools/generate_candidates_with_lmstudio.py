@@ -8,6 +8,9 @@ from typing import Any
 from uuid import uuid4
 
 try:
+    from tools.candidate_opening_quality import (
+        calculate_opening_quality_metrics,
+    )
     from tools.candidate_quality import calculate_candidate_quality
     from tools.candidate_quality_score import calculate_quality_score
     from tools.generate_with_lmstudio import (
@@ -29,6 +32,7 @@ try:
         validate_llm_config,
     )
 except ModuleNotFoundError:
+    from candidate_opening_quality import calculate_opening_quality_metrics
     from candidate_quality import calculate_candidate_quality
     from candidate_quality_score import calculate_quality_score
     from generate_with_lmstudio import (
@@ -181,6 +185,10 @@ def _add_quality_metrics(record: dict[str, Any], candidate_path: Path) -> None:
             *quality["quality_metrics_warnings"],
         ]
     record.update(quality)
+    record["opening_quality_metrics"] = calculate_opening_quality_metrics(
+        candidate_json,
+        validation_status=final_status,
+    )
 
 
 def _add_quality_score(record: dict[str, Any]) -> None:
@@ -325,6 +333,9 @@ def build_candidate_summary(session: dict[str, Any]) -> dict[str, Any]:
                 "quality_metrics_warnings": candidate.get(
                     "quality_metrics_warnings", []
                 ),
+                "opening_quality_metrics": candidate.get(
+                    "opening_quality_metrics", {}
+                ),
                 "quality_score": candidate.get("quality_score"),
                 "quality_score_raw": candidate.get("quality_score_raw"),
                 "quality_score_status": candidate.get(
@@ -378,6 +389,9 @@ def format_candidate_summary(summary: dict[str, Any]) -> str:
     lines = ["CANDIDATE SUMMARY"]
     for candidate in summary["candidates"]:
         metrics = candidate.get("quality_metrics", {})
+        opening_metrics = candidate.get("opening_quality_metrics", {})
+        distribution = opening_metrics.get("distribution", {})
+        collision = opening_metrics.get("collision", {})
         lines.extend(
             [
                 f"Candidate {int(candidate['candidate_index']):02d}",
@@ -399,6 +413,34 @@ def format_candidate_summary(summary: dict[str, Any]) -> str:
                 (
                     "  opening_to_wall_area_ratio: "
                     f"{metrics.get('opening_to_wall_area_ratio')}"
+                ),
+                (
+                    "  opening_quality_status: "
+                    f"{opening_metrics.get('calculation_status')}"
+                ),
+                (
+                    "  maximum_wall_concentration_ratio: "
+                    f"{distribution.get('maximum_wall_concentration_ratio')}"
+                ),
+                (
+                    "  normalized_shannon_entropy: "
+                    f"{distribution.get('normalized_shannon_entropy')}"
+                ),
+                (
+                    "  exact_duplicate_pair_count: "
+                    f"{collision.get('exact_duplicate_pair_count')}"
+                ),
+                (
+                    "  overlapping_pair_count: "
+                    f"{collision.get('overlapping_pair_count')}"
+                ),
+                (
+                    "  maximum_overlap_ratio: "
+                    f"{collision.get('maximum_overlap_ratio')}"
+                ),
+                (
+                    "  opening_quality_warning_count: "
+                    f"{len(opening_metrics.get('warnings', []))}"
                 ),
                 f"  quality_score: {candidate.get('quality_score')}",
                 (

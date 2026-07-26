@@ -288,10 +288,12 @@ def _collision_metrics(
         intersection = _intersection_area(left, right)
         if duplicate:
             duplicate_pairs += 1
+            if intersection > LENGTH_TOLERANCE_MM**2:
+                intersecting_pairs += 1
+            continue
         if intersection > LENGTH_TOLERANCE_MM**2:
             intersecting_pairs += 1
-            if not duplicate:
-                overlap_pairs += 1
+            overlap_pairs += 1
             total_overlap_area += intersection
             smaller_area = min(
                 left["width_mm"] * left["height_mm"],

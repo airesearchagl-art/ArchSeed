@@ -153,6 +153,18 @@ def test_generate_candidates_writes_comparison_session_and_best_json(
     assert saved_session["candidates"][0]["repair_status"] == "SUCCEEDED"
     assert saved_session["candidates"][0]["quality_metrics_status"] == "COMPLETE"
     assert saved_session["candidates"][0]["quality_metrics"]["repaired"] is True
+    assert (
+        saved_session["candidates"][1]["opening_quality_metrics"][
+            "calculation_status"
+        ]
+        == "COMPLETE"
+    )
+    assert (
+        saved_session["candidates"][1]["opening_quality_metrics"][
+            "opening_quality_metrics_schema_version"
+        ]
+        == "1.0"
+    )
     assert saved_session["candidates"][1]["quality_metrics"][
         "footprint_area"
     ] == pytest.approx(48_000_000.0)
@@ -171,6 +183,12 @@ def test_generate_candidates_writes_comparison_session_and_best_json(
     ]["points"] == 15
     summary = build_candidate_summary(saved_session)
     assert summary["candidates"][1]["quality_score_version"] == "2.0"
+    assert (
+        summary["candidates"][1]["opening_quality_metrics"][
+            "collision"
+        ]["overlapping_pair_count"]
+        == 0
+    )
     assert summary["candidates"][1]["scoring_policy_version"] == "2.0"
     assert summary["candidates"][1]["quality_score_raw"] == 75
     assert summary["selected_quality_score_version"] == "2.0"

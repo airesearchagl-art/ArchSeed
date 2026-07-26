@@ -2,10 +2,15 @@
 
 ## Status
 
-Design, read-only prototype, anonymous fixtures, and offline simulation only.
-This work does not change production Candidate Quality Metrics, Score Policy
-v2, Best Candidate selection, Ranking, Validator, JSON Schema, Repair Loop,
-SketchUp import, or LM Studio connectivity.
+Opening distribution and exact duplicate/overlap observations are implemented
+as production Candidate Metrics under opening Metric schema `1.0`. Production
+uses the recorded fixed tolerance `0.000001 mm`. The remaining observations in
+this document are read-only prototypes, anonymous fixtures, and offline
+simulation only.
+
+The production extension does not connect these fields to Score Policy v2,
+Best Candidate selection, or Ranking. It also does not change Validator, JSON
+Schema, Repair Loop, SketchUp import, or LM Studio connectivity.
 
 The goal is to identify prompt-independent deterministic observations that may
 distinguish normal candidates inside one generation session before a possible
@@ -138,8 +143,9 @@ Outputs:
 
 Only unordered pairs with `i < j` are examined, so a pair is never counted
 twice and self-comparison is excluded. Different walls or levels are not
-compared. Exact duplicates contribute to total intersection area but not to the
-separate non-duplicate overlap count.
+compared. Production reports exact duplicates separately; they do not
+contribute to the non-duplicate overlap count, total overlap area, or maximum
+overlap ratio.
 
 - Status: `COMPLETE` when every opening is usable; otherwise `PARTIAL`.
 - Missing assignment or dimensions: skip that opening and warn; do not infer.
@@ -150,9 +156,12 @@ separate non-duplicate overlap count.
   requires further distribution evidence.
 - Complexity: `O(openings^2)`, bounded by the current 200-opening schema limit.
 
-The `0.001 mm` tolerance is a prototype equality tolerance, not a construction
-tolerance or code requirement. A production PR must confirm this value against
-serialization precision before adoption.
+The `0.001 mm` tolerance remains a historical prototype equality tolerance,
+not a construction tolerance or code requirement. Production schema `1.0`
+adopts a fixed `0.000001 mm` tolerance after comparing the prototype value and
+a scale-aware alternative. A scale-aware value would make equality depend on
+building size; the smaller fixed value is limited to numeric serialization
+noise. Production records the value and unit with every Metric result.
 
 ### Opening Position Within Wall Bounds
 
@@ -300,12 +309,31 @@ session. Therefore:
 This result does not reject collision or bounds checks: the saved candidates
 simply contained no such anomalies.
 
+## Production Opening Metric Reanalysis
+
+After production schema `1.0` was connected, the same ignored three Policy v2
+summaries and nine candidate JSON files were read again without modifying the
+saved records. All nine opening Metric results were `COMPLETE`. No exact
+duplicate or non-duplicate overlap pair was observed.
+
+The distribution values remained consistent with the prototype evidence:
+
+- maximum wall concentration: `0.25` or `0.40`
+- normalized Shannon entropy: approximately `0.7610`, `0.9610`, or `1.0`
+- Gini coefficient: `0`, `0.15`, or `0.35`
+
+This confirms deterministic production/prototype agreement for the observed
+fixtures and preserves the earlier conclusion: the saved dataset distinguishes
+prompt groups but contains no collision anomaly. It does not prove that
+collision Metrics discriminate candidates generally. The ignored candidate and
+session JSON files remain untracked and were not rewritten.
+
 ## Classification And Priority
 
 | Metric | Recommended classification | Priority | Reason |
 | --- | --- | ---: | --- |
-| Exact duplicate/overlap | Production Metric + warning | 1 | Deterministic, explainable, can vary among VALID candidates |
-| Opening distribution | Production observation Metric | 2 | Low cost and can describe session differences without quality claims |
+| Exact duplicate/overlap | Production Metric + warning | Adopted | Production schema `1.0`; not connected to Score or selection |
+| Opening distribution | Production observation Metric | Adopted | Production schema `1.0`; descriptive only |
 | Opening bounds overflow | Additional validation/warning | 3 | Clear semantics but mostly duplicates Validator |
 | Level reference resolution | Additional validation/warning | 3 | Clear semantics but already enforced by Validator |
 | Wall/opening level consistency | Additional data required | Defer | No independent wall level |
@@ -341,34 +369,36 @@ Best Candidate selection remains:
 2. no repair
 3. generation order
 
-Quality Score and these prototype Metrics remain disconnected from selection.
-Ranking stays blocked because the saved data showed no within-session Metric
-variation. A future Ranking Policy must follow production Metric implementation
-and a broader distribution review.
+Quality Score and the production opening Metrics remain disconnected from
+selection. Ranking stays blocked because the saved data showed no
+within-session Metric variation. A future Ranking Policy must follow broader
+production Metric distribution review.
 
-## Recommended Next Production PR
+## Recommended Next Phase
 
-Keep the first production Metric extension narrow:
+The production opening Metric extension is complete:
 
-1. implement exact duplicate and overlapping opening observations
-2. implement opening distribution as observation-only fields
-3. add deterministic Metric status/warnings and explicit tolerance metadata
-4. save the new fields in Candidate Session/Summary output
-5. extend Analysis CLI aggregation
-6. add production fixtures and regression tests
-7. do not connect the fields to Score Policy 3.0 or Best Candidate selection
+- exact duplicate and overlapping opening observations
+- opening distribution observation fields
+- deterministic status, warnings, schema version, and tolerance metadata
+- Candidate Session/Summary persistence and Analysis CLI aggregation
+- production fixtures and regression tests
 
-After that PR, generate at least 30 candidates across multiple prompts and at
-least two local models, including intentional collision fixtures. Reconsider
-Policy 3.0 only if meaningful within-session variance is demonstrated.
+Next, generate at least 30 candidates across multiple prompts and at least two
+local models, including intentional collision fixtures. Revalidate the fixed
+`0.000001 mm` tolerance against representative serialization and collision
+data. Reconsider Policy 3.0 only if meaningful within-session variance is
+demonstrated. Score, Best Candidate selection, and Ranking remain disconnected
+during this validation phase.
 
 ## Open Decisions
 
-- production equality tolerance and its serialization evidence
+- whether production tolerance `0.000001 mm` remains appropriate after
+  representative serialization and collision data review
 - whether exact duplicates should be Validator failures or warnings
 - whether overlap severity should use area, smaller-opening ratio, or both
 - whether distribution should be split by door/window and level
-- how to version the expanded production Metric schema
+- when a successor to opening Metric schema `1.0` is justified
 - acceptance thresholds for session-level variation
 - whether collision observations become gates or continuous components
 - Policy 3.0 component formulas and weights
