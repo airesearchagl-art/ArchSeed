@@ -425,6 +425,15 @@ Policy 3.0 because it changes component semantics. The provisional formulas
 are not implemented. Offline simulation still showed within-session ties, so
 Ranking remains blocked pending broader metrics and a new distribution review.
 
+The follow-up
+[Additional Candidate Quality Metrics Design](docs/candidate_quality_metrics_extension_design.md)
+prototypes opening distribution, duplicate/overlap, wall bounds, level
+reference, and compactness observations. Saved v2 candidates showed
+prompt-to-prompt differences but no within-session differences, so none of the
+prototype Metrics is connected to production Score or selection. The proposed
+next production PR is limited to opening collision and distribution
+observations, followed by another real-data review.
+
 ## v0.1 Scope
 
 - Define a minimal `archseed.v0.1` JSON format.

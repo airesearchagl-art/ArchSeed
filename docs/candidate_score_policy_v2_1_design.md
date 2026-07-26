@@ -240,7 +240,9 @@ components. Unknown repair severity is never inferred.
 
 The recommended next Metric phase is opening distribution, duplicate/overlap,
 position bounds, and wall/level consistency. These are deterministic and
-prompt-independent. None is implemented here.
+prompt-independent. None is implemented here. Their data availability,
+tolerance boundaries, fixture behavior, and saved-data trial are evaluated in
+[Additional Candidate Quality Metrics Design](candidate_quality_metrics_extension_design.md).
 
 ## Fixture Simulation
 
@@ -343,3 +345,8 @@ Ranking remains blocked until:
 
 Numerical acceptance thresholds must be set only after the larger real-data
 review. Score remains disconnected from Best Candidate selection.
+
+The additional-Metric prototype found prompt-level variation but no
+within-session variation in the saved nine-candidate dataset. Policy 3.0 must
+therefore wait for production collision/distribution observations and another
+multi-model distribution review.

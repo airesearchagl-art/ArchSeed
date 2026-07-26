@@ -32,6 +32,13 @@ rather than an in-place Policy v2 adjustment. No proposal is implemented.
 Proposals A and B distinguished the three prompts but did not break ties inside
 any saved session; Proposal C retained full concentration.
 
+The subsequent
+[Additional Candidate Quality Metrics Design](candidate_quality_metrics_extension_design.md)
+found that opening distribution varied across prompts, while every prototype
+Metric still had one unique value inside each saved session. Duplicate,
+overlap, bounds, and compactness observations were constant in that dataset.
+Ranking therefore remains blocked.
+
 ## Metrics To Review Before Ranking
 
 - Rate of candidates scoring 100.
