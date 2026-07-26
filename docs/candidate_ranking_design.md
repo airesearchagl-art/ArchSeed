@@ -23,6 +23,15 @@ Ranking remains deferred because Policy v2 did not improve score concentration
 or session ties in the tested dataset. Scores from different major policy
 versions must not be directly compared.
 
+The design-only
+[Score Policy Adjustment Study](candidate_score_policy_v2_1_design.md) compares
+three alternatives against anonymous fixtures and the saved Policy v2 dataset.
+It recommends a gate-plus-continuous architecture for further metric
+development, while classifying the semantic change as a potential Policy 3.0
+rather than an in-place Policy v2 adjustment. No proposal is implemented.
+Proposals A and B distinguished the three prompts but did not break ties inside
+any saved session; Proposal C retained full concentration.
+
 ## Metrics To Review Before Ranking
 
 - Rate of candidates scoring 100.
@@ -43,6 +52,10 @@ No numerical threshold for adopting ranking is defined yet because sufficient
 representative data has not been collected. Before ranking is implemented,
 review the score distribution across varied prompts, candidate counts, repair
 outcomes, and local models. Define acceptance thresholds in a separate proposal.
+The replacement policy must also demonstrate more than one score within
+representative sessions, non-zero variance in meaningful quality components,
+and behavior for repaired and `PARTIAL` records before score-based selection is
+considered.
 
 TODO:
 
@@ -73,5 +86,6 @@ records into version partitions and treats a combined mixed-group distribution
 as diagnostic only.
 
 The current selector remains unchanged, and score is not used for selection.
-Policy adjustment and a new distribution review are required before a separate
-Ranking Policy can be considered.
+Additional deterministic metrics, a new score policy implementation, and a new
+distribution review are required before a separate Ranking Policy can be
+considered.

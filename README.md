@@ -416,6 +416,15 @@ The first Policy v2 real-data comparison is recorded in
 The tested v2 dataset remained concentrated at 100 points, so Ranking remains
 deferred and Quality Score remains unused by best-candidate selection.
 
+The design-only
+[Score Policy Adjustment Study](docs/candidate_score_policy_v2_1_design.md)
+compares three deterministic alternatives without changing production Policy
+v2. The study recommends the gate-plus-continuous architecture for further
+metric development, but treats the eventual production policy as a potential
+Policy 3.0 because it changes component semantics. The provisional formulas
+are not implemented. Offline simulation still showed within-session ties, so
+Ranking remains blocked pending broader metrics and a new distribution review.
+
 ## v0.1 Scope
 
 - Define a minimal `archseed.v0.1` JSON format.
