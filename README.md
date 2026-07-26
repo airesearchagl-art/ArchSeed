@@ -470,12 +470,13 @@ Ranking remains blocked pending broader metrics and a new distribution review.
 
 The follow-up
 [Additional Candidate Quality Metrics Design](docs/candidate_quality_metrics_extension_design.md)
-prototypes opening distribution, duplicate/overlap, wall bounds, level
-reference, and compactness observations. Saved v2 candidates showed
-prompt-to-prompt differences but no within-session differences, so none of the
-prototype Metrics is connected to production Score or selection. The proposed
-next production PR is limited to opening collision and distribution
-observations, followed by another real-data review.
+now records opening distribution and duplicate/overlap observations as
+production opening Metric schema `1.0`, using the explicit fixed tolerance
+`0.000001 mm`. Wall bounds, level reference, and compactness remain prototype
+observations. Saved v2 candidates showed prompt-to-prompt differences but no
+within-session differences. The next phase is broader real-data and tolerance
+validation; no opening Metric is connected to Score, Best Candidate selection,
+or Ranking.
 
 ## v0.1 Scope
 

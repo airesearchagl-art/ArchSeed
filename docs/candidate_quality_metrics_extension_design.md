@@ -2,10 +2,15 @@
 
 ## Status
 
-Design, read-only prototype, anonymous fixtures, and offline simulation only.
-This work does not change production Candidate Quality Metrics, Score Policy
-v2, Best Candidate selection, Ranking, Validator, JSON Schema, Repair Loop,
-SketchUp import, or LM Studio connectivity.
+Opening distribution and exact duplicate/overlap observations are implemented
+as production Candidate Metrics under opening Metric schema `1.0`. Production
+uses the recorded fixed tolerance `0.000001 mm`. The remaining observations in
+this document are read-only prototypes, anonymous fixtures, and offline
+simulation only.
+
+The production extension does not connect these fields to Score Policy v2,
+Best Candidate selection, or Ranking. It also does not change Validator, JSON
+Schema, Repair Loop, SketchUp import, or LM Studio connectivity.
 
 The goal is to identify prompt-independent deterministic observations that may
 distinguish normal candidates inside one generation session before a possible
@@ -364,34 +369,36 @@ Best Candidate selection remains:
 2. no repair
 3. generation order
 
-Quality Score and these prototype Metrics remain disconnected from selection.
-Ranking stays blocked because the saved data showed no within-session Metric
-variation. A future Ranking Policy must follow production Metric implementation
-and a broader distribution review.
+Quality Score and the production opening Metrics remain disconnected from
+selection. Ranking stays blocked because the saved data showed no
+within-session Metric variation. A future Ranking Policy must follow broader
+production Metric distribution review.
 
-## Recommended Next Production PR
+## Recommended Next Phase
 
-Keep the first production Metric extension narrow:
+The production opening Metric extension is complete:
 
-1. implement exact duplicate and overlapping opening observations
-2. implement opening distribution as observation-only fields
-3. add deterministic Metric status/warnings and explicit tolerance metadata
-4. save the new fields in Candidate Session/Summary output
-5. extend Analysis CLI aggregation
-6. add production fixtures and regression tests
-7. do not connect the fields to Score Policy 3.0 or Best Candidate selection
+- exact duplicate and overlapping opening observations
+- opening distribution observation fields
+- deterministic status, warnings, schema version, and tolerance metadata
+- Candidate Session/Summary persistence and Analysis CLI aggregation
+- production fixtures and regression tests
 
-After that PR, generate at least 30 candidates across multiple prompts and at
-least two local models, including intentional collision fixtures. Reconsider
-Policy 3.0 only if meaningful within-session variance is demonstrated.
+Next, generate at least 30 candidates across multiple prompts and at least two
+local models, including intentional collision fixtures. Revalidate the fixed
+`0.000001 mm` tolerance against representative serialization and collision
+data. Reconsider Policy 3.0 only if meaningful within-session variance is
+demonstrated. Score, Best Candidate selection, and Ranking remain disconnected
+during this validation phase.
 
 ## Open Decisions
 
-- production equality tolerance and its serialization evidence
+- whether production tolerance `0.000001 mm` remains appropriate after
+  representative serialization and collision data review
 - whether exact duplicates should be Validator failures or warnings
 - whether overlap severity should use area, smaller-opening ratio, or both
 - whether distribution should be split by door/window and level
-- how to version the expanded production Metric schema
+- when a successor to opening Metric schema `1.0` is justified
 - acceptance thresholds for session-level variation
 - whether collision observations become gates or continuous components
 - Policy 3.0 component formulas and weights
