@@ -308,6 +308,49 @@ order remains unchanged: valid candidates without repair rank first, repaired
 valid candidates rank next, and generation order breaks ties. A future version
 may use reviewed metrics in ranking, but no metric affects selection yet.
 
+### Opening Distribution And Collision Metrics
+
+Each final candidate also records a versioned `opening_quality_metrics`
+namespace. The production schema version is `1.0`; changing calculation
+semantics or tolerance requires a version review. These metrics are stored in
+Candidate Sessions and summaries, shown in the stdout summary, and grouped by
+the offline Score analyzer. They are not inputs to Quality Score or candidate
+selection.
+
+Distribution observations include opening count and nominal opening width per
+exterior wall, maximum wall concentration, normalized Shannon entropy, Gini
+coefficient, count density in openings/mm, and nominal width coverage ratio.
+North/south available length uses footprint width for every level; east/west
+uses footprint depth. Nominal coverage sums opening widths and is not the union
+of overlapping intervals. Empty opening arrays are `COMPLETE`; concentration,
+entropy, and Gini are `null` because no distribution exists.
+
+Collision observations compare unordered pairs once in wall-local 2D
+coordinates. Only openings on the same level and wall can collide. An exact
+duplicate has the same type, offset, width, height, and sill within the recorded
+tolerance. Exact duplicates are reported separately and excluded from
+non-duplicate overlap count and overlap area. Edge or corner contact is not an
+overlap. `total_overlap_area` is square millimeters (`mm^2`);
+`maximum_overlap_ratio` divides pair intersection area by the smaller nominal
+opening area.
+
+Production uses a fixed absolute equality/contact tolerance of `0.000001 mm`.
+The design compared this with the prototype's `0.001 mm` tolerance and a
+scale-aware tolerance. The prototype value was too large to adopt without
+precision evidence, while scale-aware tolerance would change equality semantics
+with building size. The smaller fixed value only absorbs ordinary numeric
+serialization noise and remains deterministic across model scale. It is not a
+construction tolerance. Every record includes `tolerance` and
+`tolerance_unit`. Metric values are stored without presentation rounding;
+consumers may round only for display and must not silently change stored values.
+
+Missing or malformed inputs are not inferred. Distribution and collision have
+separate statuses so collision can remain calculable when footprint-derived
+distribution is unavailable. The namespace records `calculation_status`,
+`missing_fields`, stable warning codes/messages, and `COMPLETE`, `PARTIAL`, or
+`NOT_CALCULATED` component statuses. Collision and concentration observations
+do not establish architectural quality, code compliance, or design intent.
+
 ## v0.7 Candidate Quality Score Policy v2
 
 Policy v2 converts deterministic candidate metrics into a prompt-independent

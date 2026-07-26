@@ -138,8 +138,9 @@ Outputs:
 
 Only unordered pairs with `i < j` are examined, so a pair is never counted
 twice and self-comparison is excluded. Different walls or levels are not
-compared. Exact duplicates contribute to total intersection area but not to the
-separate non-duplicate overlap count.
+compared. Production reports exact duplicates separately; they do not
+contribute to the non-duplicate overlap count, total overlap area, or maximum
+overlap ratio.
 
 - Status: `COMPLETE` when every opening is usable; otherwise `PARTIAL`.
 - Missing assignment or dimensions: skip that opening and warn; do not infer.
@@ -150,9 +151,12 @@ separate non-duplicate overlap count.
   requires further distribution evidence.
 - Complexity: `O(openings^2)`, bounded by the current 200-opening schema limit.
 
-The `0.001 mm` tolerance is a prototype equality tolerance, not a construction
-tolerance or code requirement. A production PR must confirm this value against
-serialization precision before adoption.
+The `0.001 mm` tolerance remains a historical prototype equality tolerance,
+not a construction tolerance or code requirement. Production schema `1.0`
+adopts a fixed `0.000001 mm` tolerance after comparing the prototype value and
+a scale-aware alternative. A scale-aware value would make equality depend on
+building size; the smaller fixed value is limited to numeric serialization
+noise. Production records the value and unit with every Metric result.
 
 ### Opening Position Within Wall Bounds
 
@@ -300,12 +304,31 @@ session. Therefore:
 This result does not reject collision or bounds checks: the saved candidates
 simply contained no such anomalies.
 
+## Production Opening Metric Reanalysis
+
+After production schema `1.0` was connected, the same ignored three Policy v2
+summaries and nine candidate JSON files were read again without modifying the
+saved records. All nine opening Metric results were `COMPLETE`. No exact
+duplicate or non-duplicate overlap pair was observed.
+
+The distribution values remained consistent with the prototype evidence:
+
+- maximum wall concentration: `0.25` or `0.40`
+- normalized Shannon entropy: approximately `0.7610`, `0.9610`, or `1.0`
+- Gini coefficient: `0`, `0.15`, or `0.35`
+
+This confirms deterministic production/prototype agreement for the observed
+fixtures and preserves the earlier conclusion: the saved dataset distinguishes
+prompt groups but contains no collision anomaly. It does not prove that
+collision Metrics discriminate candidates generally. The ignored candidate and
+session JSON files remain untracked and were not rewritten.
+
 ## Classification And Priority
 
 | Metric | Recommended classification | Priority | Reason |
 | --- | --- | ---: | --- |
-| Exact duplicate/overlap | Production Metric + warning | 1 | Deterministic, explainable, can vary among VALID candidates |
-| Opening distribution | Production observation Metric | 2 | Low cost and can describe session differences without quality claims |
+| Exact duplicate/overlap | Production Metric + warning | Adopted | Production schema `1.0`; not connected to Score or selection |
+| Opening distribution | Production observation Metric | Adopted | Production schema `1.0`; descriptive only |
 | Opening bounds overflow | Additional validation/warning | 3 | Clear semantics but mostly duplicates Validator |
 | Level reference resolution | Additional validation/warning | 3 | Clear semantics but already enforced by Validator |
 | Wall/opening level consistency | Additional data required | Defer | No independent wall level |

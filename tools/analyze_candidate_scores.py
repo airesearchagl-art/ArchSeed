@@ -124,6 +124,7 @@ def normalize_candidate_record(
             "selected": False,
             "quality_score_breakdown": {},
             "quality_score_warnings": [],
+            "opening_quality_metrics": {},
             "identity": None,
             "malformed": True,
         }
@@ -174,6 +175,11 @@ def normalize_candidate_record(
     if not isinstance(score_status, str):
         score_status = "UNKNOWN"
 
+    opening_quality = candidate.get("opening_quality_metrics", {})
+    if not isinstance(opening_quality, dict):
+        opening_quality = {}
+        malformed = True
+
     return {
         "source_file": source_file,
         "candidate_index": candidate_index,
@@ -186,6 +192,7 @@ def normalize_candidate_record(
         "selected": selected,
         "quality_score_breakdown": breakdown,
         "quality_score_warnings": warnings,
+        "opening_quality_metrics": opening_quality,
         "identity": identity,
         "malformed": malformed,
     }
@@ -486,6 +493,95 @@ def analyze_warnings(
     }
 
 
+def analyze_opening_quality(
+    records: list[dict[str, Any]],
+) -> dict[str, Any]:
+    status_counts: Counter[str] = Counter()
+    schema_versions: Counter[str] = Counter()
+    warning_codes: Counter[str] = Counter()
+    missing_fields: Counter[str] = Counter()
+    distribution_values: dict[str, list[float]] = {
+        "maximum_wall_concentration_ratio": [],
+        "normalized_shannon_entropy": [],
+        "gini_coefficient": [],
+    }
+    collision_totals = {
+        "exact_duplicate_pair_count": 0,
+        "overlapping_pair_count": 0,
+        "total_overlap_area": 0.0,
+    }
+    candidates_with_duplicates = 0
+    candidates_with_overlaps = 0
+    analyzed_candidates = 0
+
+    for record in records:
+        metrics = record["opening_quality_metrics"]
+        if not metrics:
+            status_counts["UNAVAILABLE"] += 1
+            continue
+        analyzed_candidates += 1
+        status = metrics.get("calculation_status")
+        status_counts[status if isinstance(status, str) else "UNKNOWN"] += 1
+        version = metrics.get("opening_quality_metrics_schema_version")
+        schema_versions[
+            version if isinstance(version, str) and version else "unversioned"
+        ] += 1
+
+        for warning in metrics.get("warnings", []):
+            if isinstance(warning, dict) and isinstance(warning.get("code"), str):
+                warning_codes[warning["code"]] += 1
+        for field in metrics.get("missing_fields", []):
+            if isinstance(field, str):
+                missing_fields[field] += 1
+
+        distribution = metrics.get("distribution", {})
+        if isinstance(distribution, dict):
+            for name in distribution_values:
+                value = _finite_number(distribution.get(name))
+                if value is not None:
+                    distribution_values[name].append(value)
+
+        collision = metrics.get("collision", {})
+        if not isinstance(collision, dict):
+            continue
+        duplicate_count = _finite_number(
+            collision.get("exact_duplicate_pair_count")
+        )
+        overlap_count = _finite_number(collision.get("overlapping_pair_count"))
+        overlap_area = _finite_number(collision.get("total_overlap_area"))
+        if duplicate_count is not None:
+            collision_totals["exact_duplicate_pair_count"] += int(
+                duplicate_count
+            )
+            candidates_with_duplicates += int(duplicate_count > 0)
+        if overlap_count is not None:
+            collision_totals["overlapping_pair_count"] += int(overlap_count)
+            candidates_with_overlaps += int(overlap_count > 0)
+        if overlap_area is not None:
+            collision_totals["total_overlap_area"] += overlap_area
+
+    distribution_statistics = {}
+    for name, values in distribution_values.items():
+        distribution_statistics[name] = {
+            "count": len(values),
+            "minimum": min(values) if values else None,
+            "maximum": max(values) if values else None,
+            "mean": statistics.fmean(values) if values else None,
+        }
+
+    return {
+        "candidates_with_opening_quality_metrics": analyzed_candidates,
+        "calculation_status_distribution": dict(sorted(status_counts.items())),
+        "schema_version_distribution": dict(sorted(schema_versions.items())),
+        "distribution_statistics": distribution_statistics,
+        "collision_totals": collision_totals,
+        "candidates_with_exact_duplicates": candidates_with_duplicates,
+        "candidates_with_overlaps": candidates_with_overlaps,
+        "warning_code_frequency": dict(sorted(warning_codes.items())),
+        "missing_field_frequency": dict(sorted(missing_fields.items())),
+    }
+
+
 def _known_status_distribution(
     records: list[dict[str, Any]],
     key: str,
@@ -592,6 +688,7 @@ def analyze_version_partition(
         "warning_analysis": analyze_warnings(
             records, malformed_record_count=malformed_count
         ),
+        "opening_quality_analysis": analyze_opening_quality(records),
     }
 
 
@@ -633,6 +730,14 @@ def build_analysis_report(
         version: analyze_version_partition(version, documents)
         for version in sorted(version_counts)
     }
+    opening_quality_by_session = [
+        {
+            "source_file": document["source_file"],
+            "analysis": analyze_opening_quality(document["records"]),
+        }
+        for document in documents
+        if document["session_analyzable"]
+    ]
     breakdown_analysis, malformed_breakdown_indexes = analyze_breakdowns(
         records, total_records
     )
@@ -739,6 +844,8 @@ def build_analysis_report(
         "warning_analysis": analyze_warnings(
             records, malformed_record_count=malformed_records
         ),
+        "opening_quality_analysis": analyze_opening_quality(records),
+        "opening_quality_by_session": opening_quality_by_session,
         "analysis_warnings": analysis_warnings,
     }
 
@@ -752,6 +859,7 @@ def print_analysis_summary(report: dict[str, Any]) -> str:
     ties = report["session_ties"]
     selection = report["selection_observation"]
     versions = report["score_version_distribution"]
+    opening_quality = report["opening_quality_analysis"]
 
     def display(value: Any) -> str:
         return "N/A" if value is None else str(value)
@@ -823,6 +931,20 @@ def print_analysis_summary(report: dict[str, Any]) -> str:
         (
             "Selected/highest agreement rate: "
             f"{display(selection['selected_highest_agreement_rate'])}"
+        ),
+        "",
+        "Opening quality:",
+        (
+            "Candidates analyzed: "
+            f"{opening_quality['candidates_with_opening_quality_metrics']}"
+        ),
+        (
+            "Exact duplicate pairs: "
+            f"{opening_quality['collision_totals']['exact_duplicate_pair_count']}"
+        ),
+        (
+            "Overlapping pairs: "
+            f"{opening_quality['collision_totals']['overlapping_pair_count']}"
         ),
         "",
         "Warnings:",
