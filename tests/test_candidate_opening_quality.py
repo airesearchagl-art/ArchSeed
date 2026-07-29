@@ -243,6 +243,157 @@ def test_values_within_tolerance_are_exact_duplicates() -> None:
     assert result["collision"]["overlapping_pair_count"] == 0
 
 
+def test_values_at_tolerance_are_duplicates_but_beyond_are_not() -> None:
+    at_boundary = calculate(
+        candidate([opening(offset=100), opening(offset=100 + LENGTH_TOLERANCE_MM)])
+    )
+    outside = calculate(
+        candidate(
+            [
+                opening(offset=100),
+                opening(offset=100 + LENGTH_TOLERANCE_MM * 1.01),
+            ]
+        )
+    )
+    assert at_boundary["collision"]["exact_duplicate_pair_count"] == 1
+    assert outside["collision"]["exact_duplicate_pair_count"] == 0
+    assert outside["collision"]["overlapping_pair_count"] == 1
+
+
+@pytest.mark.parametrize(
+    "field",
+    ["offset_mm", "width_mm", "height_mm", "sill_height_mm"],
+)
+def test_each_numeric_identity_field_outside_tolerance_breaks_duplicate(
+    field: str,
+) -> None:
+    changed = opening()
+    changed[field] += LENGTH_TOLERANCE_MM * 1.01
+    result = calculate(candidate([opening(), changed]))
+    assert result["collision"]["exact_duplicate_pair_count"] == 0
+
+
+def test_three_duplicates_create_three_unordered_pairs() -> None:
+    result = calculate(candidate([opening(), opening(), opening()]))
+    assert result["collision"]["exact_duplicate_pair_count"] == 3
+    assert result["collision"]["overlapping_pair_count"] == 0
+    assert result["warnings"] == [
+        {
+            "code": "EXACT_DUPLICATE_OPENINGS_DETECTED",
+            "message": "One or more exact duplicate opening pairs were detected.",
+        }
+    ]
+
+
+def test_same_geometry_with_different_type_is_nonduplicate_overlap() -> None:
+    result = calculate(
+        candidate([opening(), opening(opening_type="door", sill=900)])
+    )
+    assert result["collision"]["exact_duplicate_pair_count"] == 0
+    assert result["collision"]["overlapping_pair_count"] == 1
+    assert result["collision"]["maximum_overlap_ratio"] == 1
+
+
+def test_complete_containment_uses_smaller_opening_for_overlap_ratio() -> None:
+    result = calculate(
+        candidate(
+            [
+                opening(offset=0, width=2000, height=2000, sill=0),
+                opening(offset=500, width=500, height=500, sill=500),
+            ]
+        )
+    )
+    assert result["collision"]["overlapping_pair_count"] == 1
+    assert result["collision"]["total_overlap_area"] == 250_000
+    assert result["collision"]["maximum_overlap_ratio"] == 1
+
+
+def test_horizontal_or_vertical_only_intersection_is_not_overlap() -> None:
+    horizontal_only = calculate(
+        candidate(
+            [
+                opening(offset=0, sill=0),
+                opening(offset=500, sill=1000),
+            ]
+        )
+    )
+    vertical_only = calculate(
+        candidate(
+            [
+                opening(offset=0, sill=0),
+                opening(offset=1000, sill=500),
+            ]
+        )
+    )
+    assert horizontal_only["collision"]["overlapping_pair_count"] == 0
+    assert vertical_only["collision"]["overlapping_pair_count"] == 0
+
+
+def test_json_round_trip_and_repeated_calculation_are_identical() -> None:
+    value = collision_fixture()
+    round_tripped = json.loads(json.dumps(value, allow_nan=False))
+    first = calculate(round_tripped)
+    second = calculate(round_tripped)
+    assert first == second
+    assert list(first["distribution"]["opening_count_by_wall"]) == [
+        "north",
+        "south",
+        "east",
+        "west",
+    ]
+    assert first["warnings"] == sorted(
+        first["warnings"],
+        key=lambda item: (item["code"], item["message"]),
+    )
+
+
+def test_large_footprint_and_small_opening_remain_finite() -> None:
+    value = candidate(
+        [opening(width=0.01, height=0.01, sill=None)],
+        footprint={"width": 1_000_000_000, "depth": 500_000_000},
+    )
+    first = calculate(value)
+    second = calculate(json.loads(json.dumps(value)))
+    assert first == second
+    assert first["calculation_status"] == "COMPLETE"
+    assert math.isfinite(
+        first["distribution"]["nominal_width_coverage_by_wall"]["north"]
+    )
+
+
+def test_optional_sill_uses_existing_type_default_deterministically() -> None:
+    result = calculate(candidate([opening(sill=None), opening(sill=None)]))
+    assert result["calculation_status"] == "COMPLETE"
+    assert result["collision"]["exact_duplicate_pair_count"] == 1
+    assert not result["missing_fields"]
+
+
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [
+        ("offset_mm", None),
+        ("offset_mm", True),
+        ("offset_mm", float("nan")),
+        ("offset_mm", float("inf")),
+        ("width_mm", None),
+        ("height_mm", None),
+        ("wall", "ceiling"),
+    ],
+)
+def test_unusable_opening_values_are_partial_without_inference(
+    field: str,
+    value: object,
+) -> None:
+    malformed = opening()
+    malformed[field] = value
+    result = calculate(candidate([malformed]))
+    assert result["calculation_status"] == "PARTIAL"
+    assert result["distribution"]["analyzed_opening_count"] == 0
+    assert result["collision"]["analyzed_opening_count"] == 0
+    assert result["missing_fields"]
+    json.dumps(result, allow_nan=False)
+
+
 def test_prototype_and_production_match_for_shared_collision_fixture() -> None:
     value = collision_fixture()
     production = calculate(value)

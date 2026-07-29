@@ -69,6 +69,8 @@ def write_document(
     *,
     session: bool = True,
     selected_index: int | None = 1,
+    model_id: str | None = None,
+    prompt_id: str | None = None,
 ) -> dict:
     payload = {
         "candidate_count": len(candidates),
@@ -87,6 +89,10 @@ def write_document(
                 "created_at": "2026-07-19T00:00:00Z",
             }
         )
+    if model_id is not None:
+        payload["model_id"] = model_id
+    if prompt_id is not None:
+        payload["prompt_id"] = prompt_id
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(payload), encoding="utf-8")
     return payload
@@ -128,6 +134,26 @@ def test_analyzes_summary_without_assuming_session_boundary(tmp_path: Path) -> N
     assert report["candidates"]["scored"] == 1
     assert report["session_ties"]["sessions_analyzed"] == 0
     assert report["session_ties"]["files_without_session_boundary"] == 1
+
+
+def test_summary_metadata_establishes_reliable_session_boundary(
+    tmp_path: Path,
+) -> None:
+    path = tmp_path / "summary.json"
+    write_document(
+        path,
+        [candidate(1, 90), candidate(2, 80)],
+        session=False,
+        model_id="local-model",
+        prompt_id="anonymous-prompt",
+    )
+    report = build_analysis_report(
+        [path],
+        generated_at="2026-07-27T00:00:00Z",
+        cwd=tmp_path,
+    )
+    assert report["session_ties"]["sessions_analyzed"] == 1
+    assert report["opening_quality_session_variation"]["session_count"] == 1
 
 
 def test_combines_multiple_mixed_input_files(tmp_path: Path) -> None:
@@ -576,6 +602,11 @@ def test_opening_quality_analysis_groups_distribution_and_collision(
     }
     assert analysis["candidates_with_exact_duplicates"] == 1
     assert analysis["candidates_with_overlaps"] == 1
+    assert analysis["collision_calculable_candidate_count"] == 2
+    assert analysis["collision_detection_rate"] == pytest.approx(1 / 2)
+    assert analysis["collision_detection_rate_among_calculable"] == (
+        pytest.approx(1 / 2)
+    )
     assert analysis["distribution_statistics"][
         "maximum_wall_concentration_ratio"
     ]["mean"] == pytest.approx(0.625)
@@ -591,6 +622,206 @@ def test_opening_quality_analysis_groups_distribution_and_collision(
         "collision_totals"
     ]["overlapping_pair_count"] == 2
     assert "Opening quality:" in print_analysis_summary(report)
+
+
+def test_collision_rates_separate_all_and_calculable_denominators(
+    tmp_path: Path,
+) -> None:
+    def opening_metrics(
+        status: str,
+        duplicates: int | None,
+        overlaps: int | None,
+    ) -> dict:
+        return {
+            "opening_quality_metrics_schema_version": "1.0",
+            "calculation_status": status,
+            "distribution": {},
+            "collision": {
+                "exact_duplicate_pair_count": duplicates,
+                "overlapping_pair_count": overlaps,
+                "total_overlap_area": None,
+                "maximum_overlap_ratio": None,
+            },
+            "missing_fields": [],
+            "warnings": [],
+        }
+
+    report = report_for(
+        tmp_path,
+        (
+            "session.json",
+            [
+                candidate(
+                    1,
+                    90,
+                    opening_quality=opening_metrics("COMPLETE", 1, 0),
+                ),
+                candidate(
+                    2,
+                    80,
+                    opening_quality=opening_metrics("COMPLETE", 0, 0),
+                ),
+                candidate(
+                    3,
+                    70,
+                    opening_quality=opening_metrics(
+                        "NOT_CALCULATED", None, None
+                    ),
+                ),
+            ],
+            True,
+            1,
+        ),
+    )
+    analysis = report["opening_quality_analysis"]
+
+    assert analysis["collision_detection_rate"] == pytest.approx(1 / 3)
+    assert analysis["collision_calculable_candidate_count"] == 2
+    assert analysis["collision_detection_rate_among_calculable"] == (
+        pytest.approx(1 / 2)
+    )
+
+
+def test_collision_rate_excludes_absent_and_malformed_values(
+    tmp_path: Path,
+) -> None:
+    not_calculated = {
+        "opening_quality_metrics_schema_version": "1.0",
+        "calculation_status": "NOT_CALCULATED",
+        "distribution": {},
+        "collision": {
+            "exact_duplicate_pair_count": None,
+            "overlapping_pair_count": None,
+        },
+        "missing_fields": [],
+        "warnings": [],
+    }
+    malformed = {
+        "opening_quality_metrics_schema_version": "1.0",
+        "calculation_status": "UNKNOWN",
+        "distribution": {},
+        "collision": {
+            "exact_duplicate_pair_count": "invalid",
+            "overlapping_pair_count": float("inf"),
+        },
+        "missing_fields": [],
+        "warnings": [],
+    }
+    report = report_for(
+        tmp_path,
+        (
+            "session.json",
+            [
+                candidate(1, 90, opening_quality=not_calculated),
+                candidate(2, 80, opening_quality=malformed),
+                candidate(3, 70),
+            ],
+            True,
+            1,
+        ),
+    )
+    analysis = report["opening_quality_analysis"]
+
+    assert "collision_detection_rate" in analysis
+    assert analysis["collision_detection_rate"] == 0
+    assert analysis["collision_calculable_candidate_count"] == 0
+    assert analysis["collision_detection_rate_among_calculable"] is None
+
+
+def test_opening_quality_statistics_session_model_and_prompt_groups(
+    tmp_path: Path,
+) -> None:
+    def opening_metrics(
+        concentration: float | None,
+        duplicates: int,
+        overlaps: int,
+        *,
+        version: str = "1.0",
+    ) -> dict:
+        return {
+            "opening_quality_metrics_schema_version": version,
+            "calculation_status": "COMPLETE",
+            "distribution": {
+                "maximum_wall_concentration_ratio": concentration,
+                "normalized_shannon_entropy": 0.5,
+                "gini_coefficient": 0.25,
+            },
+            "collision": {
+                "exact_duplicate_pair_count": duplicates,
+                "overlapping_pair_count": overlaps,
+                "total_overlap_area": 100.0 if overlaps else 0.0,
+                "maximum_overlap_ratio": 0.25 if overlaps else 0.0,
+            },
+            "missing_fields": [],
+            "warnings": (
+                [{"code": "COLLISION", "message": "fixture"}]
+                if duplicates or overlaps
+                else []
+            ),
+        }
+
+    first_path = tmp_path / "model-a-prompt-1.json"
+    second_path = tmp_path / "model-b-prompt-2.json"
+    write_document(
+        first_path,
+        [
+            candidate(1, 90, opening_quality=opening_metrics(0.5, 0, 0)),
+            candidate(2, 80, opening_quality=opening_metrics(1.0, 1, 1)),
+        ],
+        model_id="model-a",
+        prompt_id="prompt-1",
+    )
+    write_document(
+        second_path,
+        [
+            candidate(
+                1,
+                70,
+                opening_quality=opening_metrics(None, 0, 0, version="2.0"),
+            )
+        ],
+        model_id="model-b",
+        prompt_id="prompt-2",
+    )
+    report = build_analysis_report(
+        [first_path, second_path],
+        generated_at="2026-07-27T00:00:00Z",
+        cwd=tmp_path,
+    )
+    stats = report["opening_quality_analysis"]["metric_statistics"][
+        "maximum_wall_concentration_ratio"
+    ]
+
+    assert stats["count"] == 2
+    assert stats["median"] == pytest.approx(0.75)
+    assert stats["population_variance"] == pytest.approx(0.0625)
+    assert stats["population_standard_deviation"] == pytest.approx(0.25)
+    assert stats["unique_value_count"] == 2
+    assert stats["null_count"] == 1
+    assert report["opening_quality_analysis"]["collision_detection_rate"] == (
+        pytest.approx(1 / 3)
+    )
+    assert report["opening_quality_analysis"][
+        "collision_calculable_candidate_count"
+    ] == 3
+    assert report["opening_quality_analysis"][
+        "collision_detection_rate_among_calculable"
+    ] == pytest.approx(1 / 3)
+    assert report["opening_quality_analysis"]["warning_candidate_rate"] == (
+        pytest.approx(1 / 3)
+    )
+    assert report["model_distribution"] == {"model-a": 2, "model-b": 1}
+    assert report["prompt_distribution"] == {"prompt-1": 2, "prompt-2": 1}
+    assert report["opening_quality_by_model"]["model-a"]["candidate_count"] == 2
+    variation = report["opening_quality_session_variation"]
+    assert variation["session_count"] == 2
+    assert variation["sessions_with_metric_variation"][
+        "maximum_wall_concentration_ratio"
+    ] == 1
+    assert any(
+        "Multiple opening quality Metric schema versions" in warning
+        for warning in report["analysis_warnings"]
+    )
 
 
 def test_warning_frequency_and_path_sanitization(tmp_path: Path) -> None:
