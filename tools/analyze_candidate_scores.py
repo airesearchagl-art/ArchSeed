@@ -13,8 +13,26 @@ from pathlib import Path
 from typing import Any, Callable, Iterable
 
 
-ANALYSIS_VERSION = "0.3"
+ANALYSIS_VERSION = "0.4"
 KNOWN_SCORE_STATUSES = ("COMPLETE", "PARTIAL", "NOT_CALCULATED")
+RAW_REPAIR_STATUSES = (
+    "NOT_NEEDED",
+    "SUCCEEDED",
+    "FAILED",
+    "NOT_APPLICABLE",
+    "UNKNOWN",
+    "absent",
+    "null",
+    "unsupported",
+)
+RAW_VALIDATION_STATUSES = (
+    "VALID",
+    "INVALID",
+    "UNKNOWN",
+    "absent",
+    "null",
+    "unsupported",
+)
 KNOWN_BREAKDOWN_ITEMS = (
     "base",
     "validation",
@@ -92,6 +110,39 @@ def normalize_repair_status(candidate: dict[str, Any]) -> str:
     return "UNKNOWN"
 
 
+def _raw_status(
+    candidate: Any,
+    key: str,
+    known_values: tuple[str, ...],
+) -> str:
+    if not isinstance(candidate, dict):
+        return "unsupported"
+    if key not in candidate:
+        return "absent"
+    value = candidate[key]
+    if value is None:
+        return "null"
+    if isinstance(value, str) and value in known_values:
+        return value
+    return "unsupported"
+
+
+def raw_repair_status(candidate: Any) -> str:
+    return _raw_status(
+        candidate,
+        "repair_status",
+        RAW_REPAIR_STATUSES[:5],
+    )
+
+
+def raw_validation_status(candidate: Any) -> str:
+    return _raw_status(
+        candidate,
+        "final_validation_status",
+        RAW_VALIDATION_STATUSES[:3],
+    )
+
+
 def normalize_score_version(candidate: dict[str, Any]) -> str:
     version = candidate.get("quality_score_version")
     if isinstance(version, str) and version.strip():
@@ -117,6 +168,8 @@ def normalize_candidate_record(
             "candidate_index": None,
             "final_validation_status": "UNKNOWN",
             "repair_category": "UNKNOWN",
+            "raw_repair_status": "unsupported",
+            "raw_validation_status": "unsupported",
             "quality_metrics_status": "UNKNOWN",
             "quality_score": None,
             "quality_score_status": "UNKNOWN",
@@ -185,6 +238,8 @@ def normalize_candidate_record(
         "candidate_index": candidate_index,
         "final_validation_status": final_status,
         "repair_category": normalize_repair_status(candidate),
+        "raw_repair_status": raw_repair_status(candidate),
+        "raw_validation_status": raw_validation_status(candidate),
         "quality_metrics_status": metrics_status,
         "quality_score": score,
         "quality_score_status": score_status,
@@ -505,6 +560,22 @@ def analyze_warnings(
     }
 
 
+def _linear_percentile(values: list[float], fraction: float) -> float | None:
+    if not values:
+        return None
+    ordered = sorted(values)
+    if len(ordered) == 1:
+        return ordered[0]
+    position = (len(ordered) - 1) * fraction
+    lower_index = math.floor(position)
+    upper_index = math.ceil(position)
+    if lower_index == upper_index:
+        return ordered[lower_index]
+    lower = ordered[lower_index]
+    upper = ordered[upper_index]
+    return lower + (upper - lower) * (position - lower_index)
+
+
 def analyze_opening_quality(
     records: list[dict[str, Any]],
 ) -> dict[str, Any]:
@@ -533,6 +604,8 @@ def analyze_opening_quality(
     schema_versions: Counter[str] = Counter()
     warning_codes: Counter[str] = Counter()
     missing_fields: Counter[str] = Counter()
+    distribution_statuses: Counter[str] = Counter()
+    collision_statuses: Counter[str] = Counter()
     metric_values = {name: [] for name in metric_paths}
     absent_counts: Counter[str] = Counter()
     null_counts: Counter[str] = Counter()
@@ -562,6 +635,28 @@ def analyze_opening_quality(
         version = metrics.get("opening_quality_metrics_schema_version")
         schema_versions[
             version if isinstance(version, str) and version else "unversioned"
+        ] += 1
+        distribution = metrics.get("distribution")
+        collision_group = metrics.get("collision")
+        distribution_status = (
+            distribution.get("calculation_status")
+            if isinstance(distribution, dict)
+            else None
+        )
+        collision_status = (
+            collision_group.get("calculation_status")
+            if isinstance(collision_group, dict)
+            else None
+        )
+        distribution_statuses[
+            distribution_status
+            if isinstance(distribution_status, str)
+            else "UNKNOWN"
+        ] += 1
+        collision_statuses[
+            collision_status
+            if isinstance(collision_status, str)
+            else "UNKNOWN"
         ] += 1
 
         raw_warnings = metrics.get("warnings", [])
@@ -636,13 +731,48 @@ def analyze_opening_quality(
                 statistics.pstdev(values) if values else None
             ),
             "unique_value_count": len(frequency),
+            "zero_count": sum(value == 0 for value in values),
+            "nonzero_count": sum(value != 0 for value in values),
+            "p25": _linear_percentile(values, 0.25),
+            "p75": _linear_percentile(values, 0.75),
+            "p90": _linear_percentile(values, 0.90),
             "absent_count": absent_counts[name],
             "null_count": null_counts[name],
         }
 
+    total_candidate_records = len(records)
+    status_distribution = dict(sorted(status_counts.items()))
+    available_status_distribution = {
+        status: count
+        for status, count in status_distribution.items()
+        if status != "UNAVAILABLE"
+    }
     return {
+        "total_candidate_records": total_candidate_records,
         "candidates_with_opening_quality_metrics": analyzed_candidates,
-        "calculation_status_distribution": dict(sorted(status_counts.items())),
+        "calculation_status_distribution": status_distribution,
+        "calculation_status_rates": (
+            {
+                status: count / total_candidate_records
+                for status, count in status_distribution.items()
+            }
+            if total_candidate_records
+            else None
+        ),
+        "calculation_status_rates_among_available": (
+            {
+                status: count / analyzed_candidates
+                for status, count in available_status_distribution.items()
+            }
+            if analyzed_candidates
+            else None
+        ),
+        "distribution_status_distribution": dict(
+            sorted(distribution_statuses.items())
+        ),
+        "collision_status_distribution": dict(
+            sorted(collision_statuses.items())
+        ),
         "schema_version_distribution": dict(sorted(schema_versions.items())),
         "distribution_statistics": {
             name: metric_statistics[name]
@@ -656,8 +786,14 @@ def analyze_opening_quality(
         "collision_totals": collision_totals,
         "candidates_with_exact_duplicates": candidates_with_duplicates,
         "candidates_with_overlaps": candidates_with_overlaps,
+        "candidates_with_any_collision": candidates_with_any_collision,
         "collision_calculable_candidate_count": (
             collision_calculable_candidate_count
+        ),
+        "collision_calculable_candidate_rate": (
+            collision_calculable_candidate_count / analyzed_candidates
+            if analyzed_candidates
+            else None
         ),
         "collision_detection_rate": (
             candidates_with_any_collision / analyzed_candidates
@@ -670,6 +806,35 @@ def analyze_opening_quality(
             if collision_calculable_candidate_count
             else None
         ),
+        "duplicate_detection_rate_among_calculable": (
+            candidates_with_duplicates / collision_calculable_candidate_count
+            if collision_calculable_candidate_count
+            else None
+        ),
+        "overlap_detection_rate_among_calculable": (
+            candidates_with_overlaps / collision_calculable_candidate_count
+            if collision_calculable_candidate_count
+            else None
+        ),
+        "collision_severity_statistics": {
+            name: metric_statistics[name]
+            for name in (
+                "overlapping_pair_count",
+                "total_overlap_area",
+                "maximum_overlap_ratio",
+            )
+        },
+        "collision_severity_candidate_counts": {
+            "affected_candidate_count": candidates_with_any_collision,
+            "calculable_candidate_count": (
+                collision_calculable_candidate_count
+            ),
+            "zero_collision_candidate_count": max(
+                collision_calculable_candidate_count
+                - candidates_with_any_collision,
+                0,
+            ),
+        },
         "candidates_with_warnings": candidates_with_warnings,
         "warning_candidate_rate": (
             candidates_with_warnings / analyzed_candidates
@@ -679,25 +844,38 @@ def analyze_opening_quality(
         "warning_code_frequency": dict(sorted(warning_codes.items())),
         "missing_field_frequency": dict(sorted(missing_fields.items())),
         "malformed_opening_metric_record_count": malformed_records,
+        "malformed_opening_metric_rate": (
+            malformed_records / analyzed_candidates
+            if analyzed_candidates
+            else None
+        ),
     }
 
 
 def analyze_opening_session_variation(
     documents: list[dict[str, Any]],
 ) -> dict[str, Any]:
-    metric_names = (
+    distribution_metric_names = (
         "maximum_wall_concentration_ratio",
         "normalized_shannon_entropy",
         "gini_coefficient",
+    )
+    collision_metric_names = (
         "exact_duplicate_pair_count",
         "overlapping_pair_count",
         "total_overlap_area",
         "maximum_overlap_ratio",
     )
+    metric_names = distribution_metric_names + collision_metric_names
     sessions = []
     variation_counts = Counter()
     equal_counts = Counter()
     comparable_counts = Counter()
+    sessions_with_any_difference = 0
+    sessions_with_collision_difference = 0
+    sessions_with_distribution_difference = 0
+    all_equal_session_count = 0
+    comparable_session_count = 0
     for document in documents:
         if not document["session_analyzable"]:
             continue
@@ -710,6 +888,27 @@ def analyze_opening_session_variation(
             variation_counts[name] += int(unique_count > 1)
             equal_counts[name] += int(unique_count == 1)
             comparable_counts[name] += int(unique_count > 0)
+        metric_counts = {
+            name: analysis["metric_statistics"][name]["count"]
+            for name in metric_names
+        }
+        comparable = any(count >= 2 for count in metric_counts.values())
+        distribution_difference = any(
+            unique_counts[name] > 1 for name in distribution_metric_names
+        )
+        collision_difference = any(
+            unique_counts[name] > 1 for name in collision_metric_names
+        )
+        any_difference = distribution_difference or collision_difference
+        comparable_session_count += int(comparable)
+        sessions_with_any_difference += int(comparable and any_difference)
+        sessions_with_collision_difference += int(
+            comparable and collision_difference
+        )
+        sessions_with_distribution_difference += int(
+            comparable and distribution_difference
+        )
+        all_equal_session_count += int(comparable and not any_difference)
         available_counts = [count for count in unique_counts.values() if count > 0]
         sessions.append(
             {
@@ -718,6 +917,11 @@ def analyze_opening_session_variation(
                 "prompt_id": document["prompt_id"],
                 "candidate_count": len(document["records"]),
                 "unique_value_counts": unique_counts,
+                "metric_value_counts": metric_counts,
+                "comparable": comparable,
+                "has_any_metric_difference": any_difference,
+                "has_collision_difference": collision_difference,
+                "has_distribution_difference": distribution_difference,
                 "all_available_metrics_equal": (
                     all(count == 1 for count in available_counts)
                     if available_counts
@@ -735,6 +939,20 @@ def analyze_opening_session_variation(
         "sessions_with_metric_data": {
             name: comparable_counts[name] for name in metric_names
         },
+        "comparable_session_count": comparable_session_count,
+        "sessions_with_any_metric_difference": sessions_with_any_difference,
+        "sessions_with_collision_difference": (
+            sessions_with_collision_difference
+        ),
+        "sessions_with_distribution_difference": (
+            sessions_with_distribution_difference
+        ),
+        "all_equal_session_count": all_equal_session_count,
+        "difference_session_rate": (
+            sessions_with_any_difference / comparable_session_count
+            if comparable_session_count
+            else None
+        ),
         "all_candidates_equal_session_rate": {
             name: (
                 equal_counts[name] / comparable_counts[name]
@@ -793,6 +1011,40 @@ def _validation_distribution(
     }
 
 
+def analyze_opening_schema_versions(
+    records: list[dict[str, Any]],
+) -> dict[str, Any]:
+    groups: dict[str, list[dict[str, Any]]] = {}
+    for record in records:
+        metrics = record["opening_quality_metrics"]
+        if not metrics:
+            version = "unavailable"
+        else:
+            raw_version = metrics.get("opening_quality_metrics_schema_version")
+            version = (
+                raw_version
+                if isinstance(raw_version, str) and raw_version
+                else "unversioned"
+            )
+        groups.setdefault(version, []).append(record)
+    return {
+        version: {
+            "candidate_count": len(version_records),
+            "analysis": analyze_opening_quality(version_records),
+        }
+        for version, version_records in sorted(groups.items())
+    }
+
+
+def _raw_status_distribution(
+    records: list[dict[str, Any]],
+    key: str,
+    categories: tuple[str, ...],
+) -> dict[str, int]:
+    counts = Counter(record[key] for record in records)
+    return {category: counts[category] for category in categories}
+
+
 def _repair_distribution(
     records: list[dict[str, Any]],
 ) -> dict[str, int]:
@@ -806,6 +1058,65 @@ def _repair_distribution(
             "UNKNOWN",
         )
     }
+
+
+def analyze_statuses(records: list[dict[str, Any]]) -> dict[str, Any]:
+    raw_repair = _raw_status_distribution(
+        records,
+        "raw_repair_status",
+        RAW_REPAIR_STATUSES,
+    )
+    normalized_repair = _repair_distribution(records)
+    raw_validation = _raw_status_distribution(
+        records,
+        "raw_validation_status",
+        RAW_VALIDATION_STATUSES,
+    )
+    return {
+        "raw_repair_status_distribution": raw_repair,
+        "normalized_repair_status_distribution": normalized_repair,
+        "raw_validation_status_distribution": raw_validation,
+        "repair_success_candidate_count": raw_repair["SUCCEEDED"],
+        "repair_failed_candidate_count": raw_repair["FAILED"],
+        "repair_not_needed_candidate_count": raw_repair["NOT_NEEDED"],
+        "repair_not_applicable_candidate_count": raw_repair["NOT_APPLICABLE"],
+        "repair_unknown_candidate_count": sum(
+            raw_repair[category]
+            for category in ("UNKNOWN", "absent", "null", "unsupported")
+        ),
+    }
+
+
+def analyze_status_groups(
+    documents: list[dict[str, Any]],
+    key: str,
+) -> dict[str, Any]:
+    groups: dict[str, list[dict[str, Any]]] = {}
+    for document in documents:
+        groups.setdefault(document[key], []).extend(document["records"])
+    return {
+        name: {
+            "candidate_count": len(records),
+            **analyze_statuses(records),
+        }
+        for name, records in sorted(groups.items())
+    }
+
+
+def analyze_status_by_session(
+    documents: list[dict[str, Any]],
+) -> list[dict[str, Any]]:
+    return [
+        {
+            "source_file": document["source_file"],
+            "model_id": document["model_id"],
+            "prompt_id": document["prompt_id"],
+            "candidate_count": len(document["records"]),
+            **analyze_statuses(document["records"]),
+        }
+        for document in documents
+        if document["session_analyzable"]
+    ]
 
 
 def _documents_for_version(
@@ -844,6 +1155,7 @@ def analyze_version_partition(
     malformed_count = len(
         malformed_record_indexes | malformed_breakdown_indexes
     )
+    status_analysis = analyze_statuses(records)
     return {
         "candidates": {
             "total": len(records),
@@ -858,6 +1170,7 @@ def analyze_version_partition(
         ),
         "validation_distribution": _validation_distribution(records),
         "repair_distribution": _repair_distribution(records),
+        **status_analysis,
         "score_distribution": score_distribution,
         "concentration": analyze_concentration(score_distribution),
         "session_ties": analyze_session_ties(version_documents),
@@ -890,6 +1203,7 @@ def build_analysis_report(
 
     validation_distribution = _validation_distribution(records)
     repair_distribution = _repair_distribution(records)
+    status_analysis = analyze_statuses(records)
 
     score_distribution = analyze_score_distribution(records)
     version_counts = Counter(record["quality_score_version"] for record in records)
@@ -1024,6 +1338,14 @@ def build_analysis_report(
         "metrics_status_distribution": metrics_status_distribution,
         "validation_distribution": validation_distribution,
         "repair_distribution": repair_distribution,
+        **status_analysis,
+        "status_analysis_by_model": analyze_status_groups(
+            documents, "model_id"
+        ),
+        "status_analysis_by_prompt": analyze_status_groups(
+            documents, "prompt_id"
+        ),
+        "status_analysis_by_session": analyze_status_by_session(documents),
         "model_distribution": dict(sorted(model_distribution.items())),
         "prompt_distribution": dict(sorted(prompt_distribution.items())),
         "score_version_distribution": score_version_distribution,
@@ -1056,6 +1378,18 @@ def build_analysis_report(
         "opening_quality_by_prompt": analyze_opening_groups(
             documents, "prompt_id"
         ),
+        "opening_quality_by_schema_version": (
+            analyze_opening_schema_versions(records)
+        ),
+        "reproducibility_metadata": {
+            "input_order": "sorted_path_then_saved_candidate_order",
+            "output_group_order": "lexicographically_sorted",
+            "percentile_method": (
+                "linear interpolation at index (n - 1) * percentile"
+            ),
+            "saved_scores_recalculated": False,
+            "opening_metrics_recalculated": False,
+        },
         "analysis_warnings": analysis_warnings,
     }
 
@@ -1070,6 +1404,8 @@ def print_analysis_summary(report: dict[str, Any]) -> str:
     selection = report["selection_observation"]
     versions = report["score_version_distribution"]
     opening_quality = report["opening_quality_analysis"]
+    raw_repairs = report["raw_repair_status_distribution"]
+    raw_validations = report["raw_validation_status_distribution"]
 
     def display(value: Any) -> str:
         return "N/A" if value is None else str(value)
@@ -1091,6 +1427,20 @@ def print_analysis_summary(report: dict[str, Any]) -> str:
         f"Complete: {statuses['COMPLETE']}",
         f"Partial: {statuses['PARTIAL']}",
         f"Not calculated: {statuses['NOT_CALCULATED']}",
+        (
+            "Raw repair statuses: "
+            + ", ".join(
+                f"{status}={count}"
+                for status, count in raw_repairs.items()
+            )
+        ),
+        (
+            "Raw validation statuses: "
+            + ", ".join(
+                f"{status}={count}"
+                for status, count in raw_validations.items()
+            )
+        ),
         "",
         "Score:",
         f"Minimum: {display(scores['minimum'])}",
@@ -1167,6 +1517,14 @@ def print_analysis_summary(report: dict[str, Any]) -> str:
         (
             "Collision detection rate (calculable candidates): "
             f"{display(opening_quality['collision_detection_rate_among_calculable'])}"
+        ),
+        (
+            "Overlap area p25/p75/p90: "
+            f"{display(opening_quality['collision_severity_statistics']['total_overlap_area']['p25'])}"
+            " / "
+            f"{display(opening_quality['collision_severity_statistics']['total_overlap_area']['p75'])}"
+            " / "
+            f"{display(opening_quality['collision_severity_statistics']['total_overlap_area']['p90'])}"
         ),
         "",
         "Warnings:",

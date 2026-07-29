@@ -39,6 +39,13 @@ Metric still had one unique value inside each saved session. Duplicate,
 overlap, bounds, and compactness observations were constant in that dataset.
 Ranking therefore remains blocked.
 
+The expanded
+[Opening Metrics Validation Report](opening_metrics_validation_report.md)
+contains 17 sessions and 51 candidates. Only one of seven comparable sessions
+showed a collision severity difference and no comparable session showed a
+distribution difference. This does not satisfy the discrimination evidence
+needed for Policy 3.0 or Ranking, so the current selector remains unchanged.
+
 ## Metrics To Review Before Ranking
 
 - Rate of candidates scoring 100.
@@ -85,7 +92,7 @@ The following are design questions, not implemented rules:
 
 ## Score Versioning
 
-Analysis reports use `analysis_version: "0.3"`. Legacy Candidate Quality Score
+Analysis reports use `analysis_version: "0.4"`. Legacy Candidate Quality Score
 records without explicit version metadata remain `unversioned`; the analyzer
 does not infer a version or rewrite saved data. Policy v2 records explicit score
 version, scoring policy, and breakdown schema metadata. Analysis separates

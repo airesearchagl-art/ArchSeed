@@ -1,226 +1,243 @@
-# Opening Metrics Validation Report
+# Opening Metrics Validation Expansion Report
 
-## Scope And Environment
+## Scope
 
-This report validates production Opening Metrics without changing their
-formula, schema, or tolerance. It does not connect Opening Metrics to Quality
-Score, Best Candidate selection, Policy 3.0, or Ranking.
+This report expands production Opening Metrics validation and matures the
+read-only Analysis CLI. It does not change the production Metric formula,
+schema `1.0`, tolerance `0.000001 mm`, Quality Score Policy v2, Best Candidate
+selection, Ranking, Validator, Repair Loop, JSON Schema, SketchUp importer, or
+LM Studio connection behavior.
 
-- Base commit: `4a801c8cdc2c9a30b73a023e7f2907b18602414f`
-- Opening Metric schema: `1.0`
-- Production tolerance: `0.000001 mm`
-- Environment: Windows, Python 3.12, local LM Studio server
-- LLM API scope: localhost only; no external API or API key
+- Base commit: `43329a29c6bd16fc2417074210c33c78a85ae223`
+- Analysis report version: `0.4`
+- Environment: Windows, Python 3.12, localhost LM Studio only
 - Candidate settings: 3 candidates, 1 repair attempt, temperature 0
-- Data storage: ignored `generated/` and `draft_sessions/`; no generated JSON
-  is committed
+- Storage: generated candidates, sessions, summaries, and analysis JSON remain
+  ignored by Git
 
-The production data covers five anonymous prompt IDs:
+## Dataset
 
-| Prompt ID | Summary |
-| --- | --- |
-| `p1-small-office` | Small rectangular office with one door and four windows |
-| `p2-long-workshop` | Long one-story workshop with multiple openings |
-| `p3-two-story-house` | Compact two-story house with openings on both levels |
-| `p4-windowed-pavilion` | Single-story pavilion with many windows |
-| `p5-small-storage` | Small storage building with one door and one window |
+The cumulative dataset contains 17 sessions, 51 candidates, 3 local models,
+and 8 anonymous prompts. The previous 11-session/33-candidate dataset is
+included unchanged.
 
-## Models And Candidate Outcomes
-
-Eleven sessions and 33 candidates were generated with three local models.
-Model results are observations of these runs, not general model evaluations.
-
-| Model | Sessions | Candidates | COMPLETE | NOT_CALCULATED | Observed overlap pairs |
-| --- | ---: | ---: | ---: | ---: | ---: |
-| `ministral-3-14b-instruct-2512` | 5 | 15 | 9 | 6 | 6 |
-| `qwen/qwen3.5-9b` | 5 | 15 | 0 | 15 | 0 |
-| `gemma-4-12b-coder-fable5-composer2.5-v1` | 1 | 3 | 3 | 0 | 0 |
-| **Total** | **11** | **33** | **12** | **21** | **6** |
-
-The qwen runs did not produce validator-usable candidates in this environment.
-Those records remain `NOT_CALCULATED`; no values were inferred. The additional
-Gemma run confirms a second local model with valid production Metric output.
-
-Repair observations:
-
-- `NOT_NEEDED`: 12 candidates
-- `FAILED`: 6 candidates
-- `NOT_APPLICABLE`: 15 candidates
-- successful repair: 0 candidates
-
-The Analyzer normalizes the latter 21 non-success states as `UNKNOWN` for its
-existing repair distribution. No production code was modified to force repair.
-
-## Status, Version, And Warnings
-
-| Observation | Result |
+| Model | Candidates |
 | --- | ---: |
-| `COMPLETE` | 12 |
-| `PARTIAL` | 0 production-generated; covered by anonymous fixtures |
-| `NOT_CALCULATED` | 21 |
-| Schema `1.0` | 33 |
+| `ministral-3-14b-instruct-2512` | 24 |
+| `qwen/qwen3.5-9b` | 24 |
+| `gemma-4-12b-coder-fable5-composer2.5-v1` | 3 |
+
+The three added prompt classes cover a community room, an evenly windowed
+reading room, and a same-wall gallery. Model outcomes are observations of these
+local runs, not general model evaluations. Seed metadata was unavailable and
+is not inferred.
+
+## Status Results
+
+| Observation | Count |
+| --- | ---: |
+| Raw validation `VALID` | 21 |
+| Raw validation `INVALID` | 30 |
+| Opening Metrics `COMPLETE` | 21 |
+| Opening Metrics `PARTIAL` | 0 |
+| Opening Metrics `NOT_CALCULATED` | 30 |
+| Opening Metric schema `1.0` | 51 |
 | Malformed Opening Metric records | 0 |
-| Candidates with warnings | 24 |
-| Warning candidate rate | 72.73% |
 
-Warning codes were deterministic:
+Raw repair status is retained separately from the compatibility-normalized
+repair distribution:
 
-- `CANDIDATE_NOT_VALID`: 21 candidates
-- `OVERLAPPING_OPENINGS_DETECTED`: 3 candidates
+| Raw repair status | Count |
+| --- | ---: |
+| `NOT_NEEDED` | 21 |
+| `SUCCEEDED` | 0 |
+| `FAILED` | 6 |
+| `NOT_APPLICABLE` | 24 |
+| `UNKNOWN`, absent, null, unsupported | 0 |
 
-No schema-version mixture was observed. Warning objects retained stable code
-and message ordering across repeated fixture calculations.
+The normalized compatibility distribution is `NOT_NEEDED: 21` and
+`UNKNOWN: 30`. Keeping both views prevents `FAILED` and `NOT_APPLICABLE` from
+being lost while preserving existing report consumers.
 
 ## Collision Results
 
-Production-generated candidates contained:
+Natural generation produced:
 
 - exact duplicate pairs: 0
 - non-duplicate overlap pairs: 6
-- candidates with overlap: 3
+- candidates with any collision: 3
 - total overlap area: `3,120,000 mm^2`
-- collision observation rate over all 33 records with Opening Metrics: 9.09%
-  (`3 / 33`)
-- collision-calculable candidates: 12
-- collision observation rate among calculable candidates: 25% (`3 / 12`)
+- collision rate over all Opening Metric records: `3 / 51` = 5.88%
+- collision-calculable candidates: 21
+- collision rate among calculable candidates: `3 / 21` = 14.29%
 
-The all-record rate retains every record with an `opening_quality_metrics`
-payload in its denominator, including `NOT_CALCULATED` records whose collision
-values are null. The calculable rate includes only candidates where
-`exact_duplicate_pair_count` or `overlapping_pair_count` is finite. Absent,
-null-only, and malformed collision values do not enter that denominator. Both
-rates describe observed collision frequency; neither is a quality evaluation.
+The all-record rate includes `NOT_CALCULATED` Opening Metric payloads. The
+calculable rate includes only candidates with finite duplicate or overlap pair
+counts. Both are observation rates, not quality scores.
 
-All six overlap pairs came from the three valid
-`p4-windowed-pavilion` candidates generated by Ministral. Each had two overlap
-pairs. Maximum overlap ratio varied within that session.
+Collision severity among the 21 calculable candidates:
 
-Anonymous deterministic fixtures separately confirmed:
+| Metric | Min | Max | Mean | Median | Population std. dev. | P25 | P75 | P90 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Overlap pair count | 0 | 2 | 0.2857 | 0 | 0.6999 | 0 | 0 | 2 |
+| Total overlap area (`mm^2`) | 0 | 2,160,000 | 148,571.43 | 0 | 471,212.07 | 0 | 0 | 480,000 |
+| Maximum overlap ratio | 0 | 0.5714 | 0.0399 | 0 | 0.1251 | 0 | 0 | 0.1333 |
 
-- exact duplicates, including three duplicates producing three unordered pairs
-- equality below and at tolerance
-- non-equality immediately above tolerance
-- different wall, level, or type handling
-- duplicate exclusion from overlap count and area
-- partial overlap, complete containment, edge contact, and one-axis-only overlap
-- total area, maximum ratio, and no pair double counting
+Percentiles use deterministic linear interpolation at `(n - 1) * q` over
+finite sorted values. Null, absent, boolean, NaN, infinity, and malformed
+values are not included.
 
-Natural generation produced no exact duplicate. This is not treated as a
-validation failure because the explicit fixtures cover the nonzero path.
+## Distribution Results
 
-## Distribution Statistics
+Statistics below use the 21 calculable candidates.
 
-Statistics below use the 12 candidates with calculable values.
+| Metric | Min | Max | Mean | Population variance | Unique |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Maximum wall concentration | 0.30 | 1.00 | 0.5238 | 0.0491 | 5 |
+| Normalized Shannon entropy | 0.00 | 0.9855 | 0.6896 | 0.1247 | 5 |
+| Gini coefficient | 0.10 | 0.75 | 0.3405 | 0.0598 | 5 |
+| Duplicate pair count | 0 | 0 | 0 | 0 | 1 |
+| Overlap pair count | 0 | 2 | 0.2857 | 0.4898 | 2 |
+| Total overlap area (`mm^2`) | 0 | 2,160,000 | 148,571.43 | 222,040,816,326.53 | 3 |
+| Maximum overlap ratio | 0 | 0.5714 | 0.0399 | 0.0156 | 3 |
 
-| Metric | Min | Max | Mean | Median | Population variance | Population std. dev. | Unique |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| Maximum wall concentration | 0.30 | 0.50 | 0.40 | 0.40 | 0.0050 | 0.0707 | 3 |
-| Normalized Shannon entropy | 0.5000 | 0.9855 | 0.8519 | 0.9610 | 0.0414 | 0.2034 | 3 |
-| Gini coefficient | 0.10 | 0.50 | 0.225 | 0.15 | 0.0256 | 0.1601 | 3 |
-| Duplicate pair count | 0 | 0 | 0 | 0 | 0 | 0 | 1 |
-| Overlap pair count | 0 | 2 | 0.50 | 0 | 0.75 | 0.8660 | 2 |
-| Total overlap area (`mm^2`) | 0 | 2,160,000 | 260,000 | 0 | 359,600,000,000 | 599,666.57 | 3 |
-| Maximum overlap ratio | 0 | 0.5714 | 0.0698 | 0 | 0.0253 | 0.1590 | 3 |
+These values describe geometry observations. A larger concentration, entropy,
+Gini, pair count, area, or ratio is not automatically better or worse.
 
-The remaining 21 values are explicit `null` values from `NOT_CALCULATED`
-records, not absent fields. Distribution values describe generated opening
-arrangements; they do not indicate higher or lower design quality.
+## Session Differences
 
-## Within-Session Variation
+Seven sessions had calculable Opening Metrics. One session had a collision
+severity difference; no session had a distribution difference.
 
-Four sessions had calculable Opening Metrics. Distribution and pair-count
-Metrics were equal within every comparable session. One session showed
-candidate differences in overlap area and maximum overlap ratio.
+| Observation | Result |
+| --- | ---: |
+| Comparable sessions | 7 |
+| Sessions with any Metric difference | 1 |
+| Sessions with collision difference | 1 |
+| Sessions with distribution difference | 0 |
+| All-equal sessions | 6 |
+| Difference session rate | 14.29% |
 
-| Metric | Comparable sessions | Sessions with variation | All-candidates-equal rate |
-| --- | ---: | ---: | ---: |
-| Maximum wall concentration | 4 | 0 | 100% |
-| Normalized Shannon entropy | 4 | 0 | 100% |
-| Gini coefficient | 4 | 0 | 100% |
-| Exact duplicate count | 4 | 0 | 100% |
-| Overlap pair count | 4 | 0 | 100% |
-| Total overlap area | 4 | 1 | 75% |
-| Maximum overlap ratio | 4 | 1 | 75% |
+This confirms one non-zero discrimination path, but not broad within-session
+discrimination. Model and prompt effects remain confounded.
 
-The observed area/ratio differences correspond to changed opening dimensions
-and positions, not floating-point noise. This provides limited evidence that
-collision severity can distinguish candidates inside one session. It does not
-justify a quality direction or Score weight.
+## Representative Fixtures
 
-## Prompt Observations
+The anonymous fixed fixture contains 18 cases:
 
-| Prompt ID | Candidates | COMPLETE | NOT_CALCULATED | Overlap pairs |
-| --- | ---: | ---: | ---: | ---: |
-| `p1-small-office` | 9 | 6 | 3 | 0 |
-| `p2-long-workshop` | 6 | 0 | 6 | 0 |
-| `p3-two-story-house` | 6 | 0 | 6 | 0 |
-| `p4-windowed-pavilion` | 6 | 3 | 3 | 6 |
-| `p5-small-storage` | 6 | 3 | 3 | 0 |
+- no collision
+- one duplicate pair and three duplicate openings
+- below, at, and above the `0.000001 mm` tolerance
+- partial overlap and full containment
+- touching, horizontal-only, and vertical-only non-overlap
+- different wall, level, and type
+- multiple independent overlaps
+- mixed duplicate and overlap
+- malformed opening and unsupported wall
 
-Prompt and model effects are confounded in this small dataset. These counts
-must not be generalized beyond the recorded local runs.
+Each case fixes expected status, pair counts, total overlap area, maximum
+overlap ratio, warning codes, and missing-field count. Production Metrics and
+Analysis consume the same fixture. Repeated calculation and JSON round trips
+produce the same semantic result. Natural and fixture observations are
+reported separately; fixture collisions are not counted as generated evidence.
 
-## Tolerance And Reproducibility
+`PARTIAL` and `NOT_CALCULATED` paths additionally cover missing wall, offset,
+width, height, invalid candidate status, non-array openings, malformed records,
+boolean values, NaN, and infinity. Analysis can preserve independent saved
+distribution/collision statuses without changing production calculation.
 
-Fixture tests cover zero difference, below tolerance, exact tolerance, and
-immediately above `0.000001 mm`; JSON serialization round-trip; repeated
-calculation; large footprint dimensions; malformed numeric values including
-`null`, boolean, NaN, and infinity; and deterministic key/warning ordering.
+## Analysis 0.4
 
-Results support keeping `0.000001 mm` unchanged for now. The evidence is still
-fixture-heavy, so the tolerance remains subject to additional representative
-serialization and collision data review. Any change requires a separate design
-and schema-version decision.
+Analysis `0.4` preserves prior fields and adds:
 
-Repeated calculation of the same saved JSON produced semantically identical
-Metric output. Analysis ordering, distribution wall keys, missing fields, and
-warnings remained deterministic.
+- raw repair and raw validation status distributions
+- explicit repair outcome counts and compatibility-normalized repair status
+- status analysis by model, prompt, and session
+- distribution and collision status distributions
+- calculation-status rates and schema-version grouping
+- zero/non-zero counts and P25/P75/P90
+- collision-calculable rate and duplicate/overlap rates
+- collision severity statistics
+- comparable/all-equal/difference session counts
+- collision-vs-distribution session differences
+- deterministic reproducibility metadata
 
-## Comparison With Earlier Saved Candidates
+`calculation_status_distribution` includes `COMPLETE`, `PARTIAL`,
+`NOT_CALCULATED`, and `UNAVAILABLE` across all candidate records.
+`calculation_status_rates` divides each of those counts by all candidate
+records. `calculation_status_rates_among_available` excludes `UNAVAILABLE` and
+uses `candidates_with_opening_quality_metrics` as its denominator. The
+available-rate field is `null` when no Opening Metrics payload is available;
+both rate groups are `null` for an empty input. An absent Opening Metrics
+payload is `UNAVAILABLE`, not a malformed record.
 
-The earlier three sessions and nine candidates were all `COMPLETE`, had no
-duplicate or overlap pair, and had one unique value per distribution Metric
-inside each session. The new validation adds:
+Legacy session-only, summary-only, mixed, missing-schema, absent-field, and
+malformed inputs remain readable. Mixed schema versions produce a warning and
+are not silently inferred.
 
-- 33 candidates across 11 sessions and three local models
-- explicit `NOT_CALCULATED` model failures
-- six naturally generated non-duplicate overlap pairs
-- one session with within-session overlap area and ratio variation
-- explicit nonzero duplicate and tolerance boundary fixtures
+## Comparison With The Previous Dataset
 
-This broadens evidence but remains too small for a scoring policy decision.
+| Observation | Previous | Expanded |
+| --- | ---: | ---: |
+| Sessions | 11 | 17 |
+| Candidates | 33 | 51 |
+| Prompts | 5 | 8 |
+| Models | 3 | 3 |
+| `COMPLETE` | 12 | 21 |
+| `NOT_CALCULATED` | 21 | 30 |
+| Calculable collision records | 12 | 21 |
+| Collision candidates | 3 | 3 |
+| Collision rate among calculable | 25% | 14.29% |
+| Comparable sessions | 4 | 7 |
+| Sessions with any difference | 1 | 1 |
 
-## Score, Selection, And Ranking Boundary
+The added data increases coverage but does not increase the number of
+collision-differentiated sessions.
 
-Opening Metrics remain absent from Quality Score breakdowns. Quality Score
-version is unchanged. Best Candidate selection remains:
+## Policy 3.0 Decision
+
+**Decision: additional data required before reconsideration.**
+
+Opening Metrics remain observation and warning data. Exact duplicate and
+overlap detection are deterministic and suitable for diagnostics or a future
+additional validation discussion. Distribution Metrics have no established
+context-free quality direction. Collision severity has varied in only one of
+seven comparable sessions, and no naturally generated exact duplicate or
+successful repair candidate was observed.
+
+Policy 3.0, Score connection, and Ranking therefore remain unimplemented.
+Before reconsideration, collect more valid sessions with non-zero collision
+variation, successful repair outcomes, representative serialization data, and
+false-positive review. Avoid applying both a validation gate and a score
+penalty to the same collision without an explicit responsibility decision.
+
+| Observation | Current responsibility | Future consideration |
+| --- | --- | --- |
+| Distribution Metrics | Observation only | Retain until a context-free quality direction exists |
+| Exact duplicate | Warning | Consider additional validation only after false-positive review |
+| Non-duplicate overlap | Warning | Consider severity-aware validation; do not assume every overlap is invalid |
+| Collision severity | Observation only | Policy 3.0 input remains deferred |
+
+No collision field is currently a Score component. Moving a field to
+validation or Score requires a separate proposal so the same defect is not
+evaluated twice.
+
+## Boundaries And Next Work
+
+Best Candidate selection remains:
 
 1. `VALID`
 2. no repair
 3. generation order
 
-Opening Metrics are not selection keys. Ranking and Policy 3.0 remain
-unimplemented. Selected candidates were not changed by this analysis.
+Quality Score remains unused by selection. No regulatory compliance or
+architectural quality guarantee is made.
 
-## Decision And Limitations
+Next analysis candidates:
 
-**Decision: keep production Opening Metrics and continue collecting data.**
-
-Collision observations may be evaluated as a limited Policy 3.0 input candidate
-only after more nonzero sessions are collected. Distribution Metrics remain
-observation-only because no context-free quality direction is established.
-Exact duplicate warnings remain useful, but no naturally generated duplicate
-was observed here.
-
-Limitations:
-
-- only four sessions had calculable Metrics
-- one model failed to produce valid candidates in all five sessions
-- no successful repair candidate was observed
-- exact duplicate evidence is fixture-only
-- only one session showed within-session Metric variation
-- tolerance evidence is primarily deterministic fixtures
-- raw repair-status distribution remains a future Analyzer improvement
-
-No Score, Selection, Ranking, Validator, Schema, Repair Loop, SketchUp importer,
-or LM Studio connection change is recommended from this dataset alone.
+- raw repair transitions before and after each attempt
+- more natural exact-duplicate and collision cases
+- normalized severity candidates by opening count, wall span, or geometry size
+- representative tolerance checks across serializers
+- explicit warning-vs-validation-vs-score responsibility
+- Policy 3.0 design review only after broader within-session variation

@@ -11,6 +11,12 @@ enough that the production policy should be versioned as `3.0`, not `2.1`.
 Implementation must wait for additional deterministic geometry metrics and a
 separate review.
 
+Production Opening Metrics validation was subsequently expanded to 17 sessions
+and 51 candidates. Only one of seven comparable sessions showed a Metric
+difference, limited to collision severity; distribution Metrics did not differ
+within a comparable session. Policy 3.0 remains deferred. See
+[Opening Metrics Validation Expansion Report](opening_metrics_validation_report.md).
+
 ## Constraints
 
 Every proposal is:
