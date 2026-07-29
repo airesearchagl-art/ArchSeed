@@ -23,6 +23,12 @@ The goal is to identify prompt-independent deterministic observations that may
 distinguish normal candidates inside one generation session before a possible
 Score Policy 3.0 is implemented.
 
+The footprint and opening-assignment foundation is now implemented under
+Candidate Quality Metrics schema `2.0`, geometry schema `1.0`, and footprint
+schema `1.0`. It remains disconnected from Score, Selection, and Ranking.
+Offline results are recorded in the
+[Policy 3 Metrics Foundation Report](policy_3_metrics_foundation_report.md).
+
 ## Design Principles
 
 - Calculate only from explicit ArchSeed JSON and deterministic derived geometry.

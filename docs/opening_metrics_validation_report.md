@@ -1,5 +1,10 @@
 # Opening Metrics Validation Expansion Report
 
+Opening Metrics schema `1.0` remains unchanged by the separate Candidate
+Quality Metrics foundation. Cross-Metric observations and Policy 3 design-only
+trials are documented in the
+[Policy 3 Metrics Foundation Report](policy_3_metrics_foundation_report.md).
+
 ## Scope
 
 This report expands production Opening Metrics validation and matures the

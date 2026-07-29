@@ -352,6 +352,11 @@ Ranking remains blocked until:
 Numerical acceptance thresholds must be set only after the larger real-data
 review. Score remains disconnected from Best Candidate selection.
 
+The first Policy 3 foundation implementation and design-only trials did not
+change this conclusion. Global geometry variation was observed, but no new
+Metric varied inside the 17 comparable sessions. See the
+[Policy 3 Metrics Foundation Report](policy_3_metrics_foundation_report.md).
+
 The additional-Metric prototype found prompt-level variation but no
 within-session variation in the saved nine-candidate dataset. Policy 3.0 must
 therefore wait for production collision/distribution observations and another
