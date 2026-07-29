@@ -428,10 +428,11 @@ python tools/generate_candidates_with_lmstudio.py "small rectangular office with
 
 Session and Summary JSON record `prompt_id`, `model_id`, candidate/repair
 settings, temperature, and output-token limit. They do not record secrets.
-Analysis report version `0.3` adds model/prompt distributions, complete numeric
-statistics for Opening Metrics, null/absent counts, collision and warning rates,
-and per-session unique-value/equality observations. Generated validation data
-remains ignored by Git.
+Analysis report version `0.4` preserves prior fields and adds raw repair and
+validation statuses, collision severity percentiles, calculation rates, schema
+grouping, and collision/distribution differences by session. Percentiles use
+linear interpolation at `(n - 1) * q` over finite sorted values. Generated
+validation data remains ignored by Git.
 
 The report includes candidate counts; score status, validation, and repair
 distributions; minimum, maximum, mean, median, modes, population standard
@@ -471,7 +472,10 @@ see `docs/candidate_ranking_design.md` for the decision inputs.
 See
 [Opening Metrics Validation Report](docs/opening_metrics_validation_report.md)
 for the local multi-model production validation evidence and current
-next-phase decision.
+next-phase decision. The expanded evidence covers 17 sessions and 51
+candidates across 3 local models and 8 anonymous prompts. Only one of seven
+comparable sessions showed a Metric difference, so Policy 3.0, Score
+connection, and Ranking remain deferred.
 
 The first Policy v2 real-data comparison is recorded in
 [Score Policy v1/v2 Distribution Comparison](docs/score_policy_v1_v2_distribution.md).

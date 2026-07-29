@@ -12,6 +12,13 @@ The production extension does not connect these fields to Score Policy v2,
 Best Candidate selection, or Ranking. It also does not change Validator, JSON
 Schema, Repair Loop, SketchUp import, or LM Studio connectivity.
 
+The expanded production validation now covers 17 sessions and 51 candidates.
+Opening Metrics were calculable for 21 candidates. One of seven comparable
+sessions showed collision severity differences, while none showed
+distribution differences. See
+[Opening Metrics Validation Expansion Report](opening_metrics_validation_report.md).
+This evidence is insufficient to connect these Metrics to Score Policy 3.0.
+
 The goal is to identify prompt-independent deterministic observations that may
 distinguish normal candidates inside one generation session before a possible
 Score Policy 3.0 is implemented.

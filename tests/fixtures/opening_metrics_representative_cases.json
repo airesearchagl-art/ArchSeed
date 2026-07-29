@@ -1,0 +1,154 @@
+{
+  "fixture_version": "1.0",
+  "description": "Anonymous deterministic Opening Metrics collision cases.",
+  "cases": [
+    {
+      "id": "no_collision",
+      "openings": [
+        {"type": "window", "level": "Level 1", "wall": "north", "offset_mm": 0, "width_mm": 1000, "height_mm": 1000, "sill_height_mm": 900},
+        {"type": "window", "level": "Level 1", "wall": "north", "offset_mm": 2000, "width_mm": 1000, "height_mm": 1000, "sill_height_mm": 900}
+      ],
+      "expected": {"status": "COMPLETE", "duplicates": 0, "overlaps": 0, "overlap_area": 0, "maximum_overlap_ratio": 0, "warning_codes": [], "missing_field_count": 0}
+    },
+    {
+      "id": "one_duplicate_pair",
+      "openings": [
+        {"type": "window", "level": "Level 1", "wall": "north", "offset_mm": 100, "width_mm": 1000, "height_mm": 1000, "sill_height_mm": 900},
+        {"type": "window", "level": "Level 1", "wall": "north", "offset_mm": 100, "width_mm": 1000, "height_mm": 1000, "sill_height_mm": 900}
+      ],
+      "expected": {"status": "COMPLETE", "duplicates": 1, "overlaps": 0, "overlap_area": 0, "maximum_overlap_ratio": 0, "warning_codes": ["EXACT_DUPLICATE_OPENINGS_DETECTED"], "missing_field_count": 0}
+    },
+    {
+      "id": "three_duplicate_openings",
+      "openings": [
+        {"type": "window", "level": "Level 1", "wall": "north", "offset_mm": 100, "width_mm": 1000, "height_mm": 1000, "sill_height_mm": 900},
+        {"type": "window", "level": "Level 1", "wall": "north", "offset_mm": 100, "width_mm": 1000, "height_mm": 1000, "sill_height_mm": 900},
+        {"type": "window", "level": "Level 1", "wall": "north", "offset_mm": 100, "width_mm": 1000, "height_mm": 1000, "sill_height_mm": 900}
+      ],
+      "expected": {"status": "COMPLETE", "duplicates": 3, "overlaps": 0, "overlap_area": 0, "maximum_overlap_ratio": 0, "warning_codes": ["EXACT_DUPLICATE_OPENINGS_DETECTED"], "missing_field_count": 0}
+    },
+    {
+      "id": "duplicate_below_tolerance",
+      "openings": [
+        {"type": "window", "level": "Level 1", "wall": "north", "offset_mm": 100, "width_mm": 1000, "height_mm": 1000, "sill_height_mm": 900},
+        {"type": "window", "level": "Level 1", "wall": "north", "offset_mm": 100.0000005, "width_mm": 1000, "height_mm": 1000, "sill_height_mm": 900}
+      ],
+      "expected": {"status": "COMPLETE", "duplicates": 1, "overlaps": 0, "overlap_area": 0, "maximum_overlap_ratio": 0, "warning_codes": ["EXACT_DUPLICATE_OPENINGS_DETECTED"], "missing_field_count": 0}
+    },
+    {
+      "id": "duplicate_at_tolerance",
+      "openings": [
+        {"type": "window", "level": "Level 1", "wall": "north", "offset_mm": 100, "width_mm": 1000, "height_mm": 1000, "sill_height_mm": 900},
+        {"type": "window", "level": "Level 1", "wall": "north", "offset_mm": 100.000001, "width_mm": 1000, "height_mm": 1000, "sill_height_mm": 900}
+      ],
+      "expected": {"status": "COMPLETE", "duplicates": 1, "overlaps": 0, "overlap_area": 0, "maximum_overlap_ratio": 0, "warning_codes": ["EXACT_DUPLICATE_OPENINGS_DETECTED"], "missing_field_count": 0}
+    },
+    {
+      "id": "nonduplicate_beyond_tolerance",
+      "openings": [
+        {"type": "window", "level": "Level 1", "wall": "north", "offset_mm": 100, "width_mm": 1000, "height_mm": 1000, "sill_height_mm": 900},
+        {"type": "window", "level": "Level 1", "wall": "north", "offset_mm": 100.00000101, "width_mm": 1000, "height_mm": 1000, "sill_height_mm": 900}
+      ],
+      "expected": {"status": "COMPLETE", "duplicates": 0, "overlaps": 1, "overlap_area": 999999.99899, "maximum_overlap_ratio": 0.99999999899, "warning_codes": ["OVERLAPPING_OPENINGS_DETECTED"], "missing_field_count": 0}
+    },
+    {
+      "id": "partial_overlap",
+      "openings": [
+        {"type": "window", "level": "Level 1", "wall": "north", "offset_mm": 0, "width_mm": 1000, "height_mm": 1000, "sill_height_mm": 0},
+        {"type": "window", "level": "Level 1", "wall": "north", "offset_mm": 500, "width_mm": 1000, "height_mm": 1000, "sill_height_mm": 0}
+      ],
+      "expected": {"status": "COMPLETE", "duplicates": 0, "overlaps": 1, "overlap_area": 500000, "maximum_overlap_ratio": 0.5, "warning_codes": ["OVERLAPPING_OPENINGS_DETECTED"], "missing_field_count": 0}
+    },
+    {
+      "id": "full_containment_nonduplicate",
+      "openings": [
+        {"type": "window", "level": "Level 1", "wall": "north", "offset_mm": 0, "width_mm": 2000, "height_mm": 2000, "sill_height_mm": 0},
+        {"type": "window", "level": "Level 1", "wall": "north", "offset_mm": 500, "width_mm": 500, "height_mm": 500, "sill_height_mm": 500}
+      ],
+      "expected": {"status": "COMPLETE", "duplicates": 0, "overlaps": 1, "overlap_area": 250000, "maximum_overlap_ratio": 1, "warning_codes": ["OVERLAPPING_OPENINGS_DETECTED"], "missing_field_count": 0}
+    },
+    {
+      "id": "touching_only",
+      "openings": [
+        {"type": "window", "level": "Level 1", "wall": "north", "offset_mm": 0, "width_mm": 1000, "height_mm": 1000, "sill_height_mm": 0},
+        {"type": "window", "level": "Level 1", "wall": "north", "offset_mm": 1000, "width_mm": 1000, "height_mm": 1000, "sill_height_mm": 0}
+      ],
+      "expected": {"status": "COMPLETE", "duplicates": 0, "overlaps": 0, "overlap_area": 0, "maximum_overlap_ratio": 0, "warning_codes": [], "missing_field_count": 0}
+    },
+    {
+      "id": "horizontal_only_overlap",
+      "openings": [
+        {"type": "window", "level": "Level 1", "wall": "north", "offset_mm": 0, "width_mm": 1000, "height_mm": 1000, "sill_height_mm": 0},
+        {"type": "window", "level": "Level 1", "wall": "north", "offset_mm": 500, "width_mm": 1000, "height_mm": 1000, "sill_height_mm": 1000}
+      ],
+      "expected": {"status": "COMPLETE", "duplicates": 0, "overlaps": 0, "overlap_area": 0, "maximum_overlap_ratio": 0, "warning_codes": [], "missing_field_count": 0}
+    },
+    {
+      "id": "vertical_only_overlap",
+      "openings": [
+        {"type": "window", "level": "Level 1", "wall": "north", "offset_mm": 0, "width_mm": 1000, "height_mm": 1000, "sill_height_mm": 0},
+        {"type": "window", "level": "Level 1", "wall": "north", "offset_mm": 1000, "width_mm": 1000, "height_mm": 1000, "sill_height_mm": 500}
+      ],
+      "expected": {"status": "COMPLETE", "duplicates": 0, "overlaps": 0, "overlap_area": 0, "maximum_overlap_ratio": 0, "warning_codes": [], "missing_field_count": 0}
+    },
+    {
+      "id": "different_wall",
+      "openings": [
+        {"type": "window", "level": "Level 1", "wall": "north", "offset_mm": 0, "width_mm": 1000, "height_mm": 1000, "sill_height_mm": 0},
+        {"type": "window", "level": "Level 1", "wall": "south", "offset_mm": 0, "width_mm": 1000, "height_mm": 1000, "sill_height_mm": 0}
+      ],
+      "expected": {"status": "COMPLETE", "duplicates": 0, "overlaps": 0, "overlap_area": 0, "maximum_overlap_ratio": 0, "warning_codes": [], "missing_field_count": 0}
+    },
+    {
+      "id": "different_level",
+      "openings": [
+        {"type": "window", "level": "Level 1", "wall": "north", "offset_mm": 0, "width_mm": 1000, "height_mm": 1000, "sill_height_mm": 0},
+        {"type": "window", "level": "Level 2", "wall": "north", "offset_mm": 0, "width_mm": 1000, "height_mm": 1000, "sill_height_mm": 0}
+      ],
+      "expected": {"status": "COMPLETE", "duplicates": 0, "overlaps": 0, "overlap_area": 0, "maximum_overlap_ratio": 0, "warning_codes": [], "missing_field_count": 0}
+    },
+    {
+      "id": "different_type_overlap",
+      "openings": [
+        {"type": "window", "level": "Level 1", "wall": "north", "offset_mm": 0, "width_mm": 1000, "height_mm": 1000, "sill_height_mm": 0},
+        {"type": "door", "level": "Level 1", "wall": "north", "offset_mm": 0, "width_mm": 1000, "height_mm": 1000, "sill_height_mm": 0}
+      ],
+      "expected": {"status": "COMPLETE", "duplicates": 0, "overlaps": 1, "overlap_area": 1000000, "maximum_overlap_ratio": 1, "warning_codes": ["OVERLAPPING_OPENINGS_DETECTED"], "missing_field_count": 0}
+    },
+    {
+      "id": "multiple_independent_overlaps",
+      "openings": [
+        {"type": "window", "level": "Level 1", "wall": "north", "offset_mm": 0, "width_mm": 1000, "height_mm": 1000, "sill_height_mm": 0},
+        {"type": "window", "level": "Level 1", "wall": "north", "offset_mm": 500, "width_mm": 1000, "height_mm": 1000, "sill_height_mm": 0},
+        {"type": "window", "level": "Level 1", "wall": "north", "offset_mm": 3000, "width_mm": 1000, "height_mm": 1000, "sill_height_mm": 0},
+        {"type": "window", "level": "Level 1", "wall": "north", "offset_mm": 3500, "width_mm": 1000, "height_mm": 1000, "sill_height_mm": 0}
+      ],
+      "expected": {"status": "COMPLETE", "duplicates": 0, "overlaps": 2, "overlap_area": 1000000, "maximum_overlap_ratio": 0.5, "warning_codes": ["OVERLAPPING_OPENINGS_DETECTED"], "missing_field_count": 0}
+    },
+    {
+      "id": "duplicate_and_overlap_mixed",
+      "openings": [
+        {"type": "window", "level": "Level 1", "wall": "north", "offset_mm": 0, "width_mm": 1000, "height_mm": 1000, "sill_height_mm": 0},
+        {"type": "window", "level": "Level 1", "wall": "north", "offset_mm": 0, "width_mm": 1000, "height_mm": 1000, "sill_height_mm": 0},
+        {"type": "window", "level": "Level 1", "wall": "north", "offset_mm": 500, "width_mm": 1000, "height_mm": 1000, "sill_height_mm": 0}
+      ],
+      "expected": {"status": "COMPLETE", "duplicates": 1, "overlaps": 2, "overlap_area": 1000000, "maximum_overlap_ratio": 0.5, "warning_codes": ["EXACT_DUPLICATE_OPENINGS_DETECTED", "OVERLAPPING_OPENINGS_DETECTED"], "missing_field_count": 0}
+    },
+    {
+      "id": "malformed_opening_mixed",
+      "openings": [
+        {"type": "window", "level": "Level 1", "wall": "north", "offset_mm": 0, "width_mm": 1000, "height_mm": 1000, "sill_height_mm": 0},
+        {"type": "window"}
+      ],
+      "expected": {"status": "PARTIAL", "duplicates": 0, "overlaps": 0, "overlap_area": 0, "maximum_overlap_ratio": 0, "warning_codes": ["OPENING_FIELDS_UNAVAILABLE"], "missing_field_count": 5}
+    },
+    {
+      "id": "unsupported_wall_mixed",
+      "openings": [
+        {"type": "window", "level": "Level 1", "wall": "north", "offset_mm": 0, "width_mm": 1000, "height_mm": 1000, "sill_height_mm": 0},
+        {"type": "window", "level": "Level 1", "wall": "ceiling", "offset_mm": 0, "width_mm": 1000, "height_mm": 1000, "sill_height_mm": 0}
+      ],
+      "expected": {"status": "PARTIAL", "duplicates": 0, "overlaps": 0, "overlap_area": 0, "maximum_overlap_ratio": 0, "warning_codes": ["OPENING_FIELDS_UNAVAILABLE"], "missing_field_count": 1}
+    }
+  ]
+}

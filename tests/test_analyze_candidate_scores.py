@@ -204,6 +204,121 @@ def test_status_validation_and_repair_distributions(tmp_path: Path) -> None:
         "NOT_NEEDED": 1,
         "UNKNOWN": 1,
     }
+    assert report["normalized_repair_status_distribution"] == (
+        report["repair_distribution"]
+    )
+    assert report["raw_repair_status_distribution"] == {
+        "NOT_NEEDED": 1,
+        "SUCCEEDED": 1,
+        "FAILED": 0,
+        "NOT_APPLICABLE": 0,
+        "UNKNOWN": 0,
+        "absent": 1,
+        "null": 0,
+        "unsupported": 1,
+    }
+    assert report["raw_validation_status_distribution"] == {
+        "VALID": 2,
+        "INVALID": 1,
+        "UNKNOWN": 0,
+        "absent": 0,
+        "null": 0,
+        "unsupported": 1,
+    }
+    assert report["repair_success_candidate_count"] == 1
+    assert report["repair_failed_candidate_count"] == 0
+    assert report["repair_not_needed_candidate_count"] == 1
+    assert report["repair_not_applicable_candidate_count"] == 0
+    assert report["repair_unknown_candidate_count"] == 2
+
+
+def test_raw_statuses_distinguish_absent_null_and_supported_values(
+    tmp_path: Path,
+) -> None:
+    failed = candidate(1, None, validation="INVALID", repair="FAILED")
+    not_applicable = candidate(
+        2,
+        None,
+        validation="INVALID",
+        repair="NOT_APPLICABLE",
+    )
+    explicit_unknown = candidate(
+        3,
+        None,
+        validation="UNKNOWN",
+        repair="UNKNOWN",
+    )
+    null_values = candidate(4, None)
+    null_values["repair_status"] = None
+    null_values["final_validation_status"] = None
+    absent = candidate(5, None, repair=None)
+    absent.pop("final_validation_status")
+
+    report = report_for(
+        tmp_path,
+        (
+            "session.json",
+            [failed, not_applicable, explicit_unknown, null_values, absent],
+            True,
+            None,
+        ),
+    )
+
+    assert report["raw_repair_status_distribution"] == {
+        "NOT_NEEDED": 0,
+        "SUCCEEDED": 0,
+        "FAILED": 1,
+        "NOT_APPLICABLE": 1,
+        "UNKNOWN": 1,
+        "absent": 1,
+        "null": 1,
+        "unsupported": 0,
+    }
+    assert report["raw_validation_status_distribution"] == {
+        "VALID": 0,
+        "INVALID": 2,
+        "UNKNOWN": 1,
+        "absent": 1,
+        "null": 1,
+        "unsupported": 0,
+    }
+    assert report["repair_failed_candidate_count"] == 1
+    assert report["repair_not_applicable_candidate_count"] == 1
+    assert report["repair_unknown_candidate_count"] == 3
+
+
+def test_raw_statuses_are_grouped_by_model_prompt_and_session(
+    tmp_path: Path,
+) -> None:
+    first = tmp_path / "first.json"
+    second = tmp_path / "second.json"
+    write_document(
+        first,
+        [candidate(1, 80, repair="SUCCEEDED")],
+        model_id="model-a",
+        prompt_id="prompt-a",
+    )
+    write_document(
+        second,
+        [candidate(1, None, validation="INVALID", repair="FAILED")],
+        model_id="model-b",
+        prompt_id="prompt-b",
+    )
+
+    report = build_analysis_report(
+        [first, second],
+        generated_at="fixed",
+        cwd=tmp_path,
+    )
+
+    assert report["status_analysis_by_model"]["model-a"][
+        "raw_repair_status_distribution"
+    ]["SUCCEEDED"] == 1
+    assert report["status_analysis_by_prompt"]["prompt-b"][
+        "raw_repair_status_distribution"
+    ]["FAILED"] == 1
+    assert len(report["status_analysis_by_session"]) == 2
+    assert report["status_analysis_by_session"][0]["source_file"] == "first.json"
 
 
 def test_score_distribution_statistics_and_frequency() -> None:
@@ -607,6 +722,30 @@ def test_opening_quality_analysis_groups_distribution_and_collision(
     assert analysis["collision_detection_rate_among_calculable"] == (
         pytest.approx(1 / 2)
     )
+    assert analysis["collision_calculable_candidate_rate"] == 1
+    assert analysis["collision_severity_candidate_counts"] == {
+        "affected_candidate_count": 1,
+        "calculable_candidate_count": 2,
+        "zero_collision_candidate_count": 1,
+    }
+    assert analysis["duplicate_detection_rate_among_calculable"] == (
+        pytest.approx(1 / 2)
+    )
+    assert analysis["overlap_detection_rate_among_calculable"] == (
+        pytest.approx(1 / 2)
+    )
+    assert analysis["calculation_status_rates"] == {
+        "COMPLETE": pytest.approx(1 / 2),
+        "PARTIAL": pytest.approx(1 / 2),
+    }
+    severity = analysis["collision_severity_statistics"][
+        "overlapping_pair_count"
+    ]
+    assert severity["zero_count"] == 1
+    assert severity["nonzero_count"] == 1
+    assert severity["p25"] == pytest.approx(0.5)
+    assert severity["p75"] == pytest.approx(1.5)
+    assert severity["p90"] == pytest.approx(1.8)
     assert analysis["distribution_statistics"][
         "maximum_wall_concentration_ratio"
     ]["mean"] == pytest.approx(0.625)
@@ -726,6 +865,51 @@ def test_collision_rate_excludes_absent_and_malformed_values(
     assert analysis["collision_detection_rate"] == 0
     assert analysis["collision_calculable_candidate_count"] == 0
     assert analysis["collision_detection_rate_among_calculable"] is None
+    assert analysis["duplicate_detection_rate_among_calculable"] is None
+    assert analysis["overlap_detection_rate_among_calculable"] is None
+
+
+def test_collision_percentiles_are_deterministic_linear_interpolation(
+    tmp_path: Path,
+) -> None:
+    def metrics(overlap_area: float) -> dict:
+        return {
+            "opening_quality_metrics_schema_version": "1.0",
+            "calculation_status": "COMPLETE",
+            "distribution": {"calculation_status": "COMPLETE"},
+            "collision": {
+                "calculation_status": "COMPLETE",
+                "exact_duplicate_pair_count": 0,
+                "overlapping_pair_count": int(overlap_area > 0),
+                "total_overlap_area": overlap_area,
+                "maximum_overlap_ratio": overlap_area / 100,
+            },
+            "missing_fields": [],
+            "warnings": [],
+        }
+
+    report = report_for(
+        tmp_path,
+        (
+            "session.json",
+            [
+                candidate(index, 80, opening_quality=metrics(value))
+                for index, value in enumerate((0.0, 10.0, 20.0, 30.0), 1)
+            ],
+            True,
+            1,
+        ),
+    )
+    stats = report["opening_quality_analysis"][
+        "collision_severity_statistics"
+    ]["total_overlap_area"]
+
+    assert stats["p25"] == pytest.approx(7.5)
+    assert stats["p75"] == pytest.approx(22.5)
+    assert stats["p90"] == pytest.approx(27.0)
+    assert report["reproducibility_metadata"]["percentile_method"].startswith(
+        "linear interpolation"
+    )
 
 
 def test_opening_quality_statistics_session_model_and_prompt_groups(
@@ -818,10 +1002,75 @@ def test_opening_quality_statistics_session_model_and_prompt_groups(
     assert variation["sessions_with_metric_variation"][
         "maximum_wall_concentration_ratio"
     ] == 1
+    assert variation["comparable_session_count"] == 1
+    assert variation["sessions_with_any_metric_difference"] == 1
+    assert variation["sessions_with_collision_difference"] == 1
+    assert variation["sessions_with_distribution_difference"] == 1
+    assert variation["difference_session_rate"] == 1
+    assert report["opening_quality_by_schema_version"]["1.0"][
+        "candidate_count"
+    ] == 2
     assert any(
         "Multiple opening quality Metric schema versions" in warning
         for warning in report["analysis_warnings"]
     )
+
+
+def test_opening_distribution_and_collision_statuses_remain_independent(
+    tmp_path: Path,
+) -> None:
+    def metrics(distribution_status: str, collision_status: str) -> dict:
+        return {
+            "opening_quality_metrics_schema_version": "1.0",
+            "calculation_status": "PARTIAL",
+            "distribution": {
+                "calculation_status": distribution_status,
+                "maximum_wall_concentration_ratio": None,
+                "normalized_shannon_entropy": None,
+                "gini_coefficient": None,
+            },
+            "collision": {
+                "calculation_status": collision_status,
+                "exact_duplicate_pair_count": None,
+                "overlapping_pair_count": None,
+                "total_overlap_area": None,
+                "maximum_overlap_ratio": None,
+            },
+            "missing_fields": ["fixture"],
+            "warnings": [],
+        }
+
+    report = report_for(
+        tmp_path,
+        (
+            "session.json",
+            [
+                candidate(
+                    1,
+                    90,
+                    opening_quality=metrics("COMPLETE", "PARTIAL"),
+                ),
+                candidate(
+                    2,
+                    80,
+                    opening_quality=metrics("PARTIAL", "COMPLETE"),
+                ),
+            ],
+            True,
+            1,
+        ),
+    )
+    analysis = report["opening_quality_analysis"]
+
+    assert analysis["distribution_status_distribution"] == {
+        "COMPLETE": 1,
+        "PARTIAL": 1,
+    }
+    assert analysis["collision_status_distribution"] == {
+        "COMPLETE": 1,
+        "PARTIAL": 1,
+    }
+    assert analysis["collision_calculable_candidate_count"] == 0
 
 
 def test_warning_frequency_and_path_sanitization(tmp_path: Path) -> None:

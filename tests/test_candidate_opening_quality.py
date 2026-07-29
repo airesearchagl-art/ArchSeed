@@ -6,6 +6,7 @@ from pathlib import Path
 
 import pytest
 
+from tools.analyze_candidate_scores import analyze_opening_quality
 from tools.candidate_opening_quality import (
     LENGTH_TOLERANCE_MM,
     OPENING_QUALITY_METRICS_SCHEMA_VERSION,
@@ -16,6 +17,9 @@ from tools.simulate_candidate_quality_metrics import calculate_prototype_metrics
 
 
 ROOT = Path(__file__).resolve().parents[1]
+REPRESENTATIVE_CASES = (
+    ROOT / "tests" / "fixtures" / "opening_metrics_representative_cases.json"
+)
 EXAMPLES = (
     "simple_house.v0.1.json",
     "small_office.v0.1.json",
@@ -74,6 +78,10 @@ def calculate(value: dict) -> dict:
         value,
         validation_status="VALID",
     )
+
+
+def representative_candidate(openings: list) -> dict:
+    return candidate(openings)
 
 
 def collision_fixture() -> dict:
@@ -438,3 +446,92 @@ def test_opening_metrics_do_not_change_candidate_selection() -> None:
     ]
     selected, _reason = select_best_candidate(candidates)
     assert selected is candidates[0]
+
+
+def test_representative_collision_dataset_matches_production_and_analysis() -> None:
+    fixture = json.loads(REPRESENTATIVE_CASES.read_text(encoding="utf-8"))
+    results = []
+    expected_duplicate_total = 0
+    expected_overlap_total = 0
+    expected_overlap_area = 0.0
+
+    for case in fixture["cases"]:
+        expected = case["expected"]
+        value = representative_candidate(case["openings"])
+        first = calculate(value)
+        second = calculate(json.loads(json.dumps(value, allow_nan=False)))
+        collision = first["collision"]
+
+        assert first == second, case["id"]
+        assert first["calculation_status"] == expected["status"], case["id"]
+        assert collision["exact_duplicate_pair_count"] == expected[
+            "duplicates"
+        ], case["id"]
+        assert collision["overlapping_pair_count"] == expected[
+            "overlaps"
+        ], case["id"]
+        assert collision["total_overlap_area"] == pytest.approx(
+            expected["overlap_area"]
+        ), case["id"]
+        assert collision["maximum_overlap_ratio"] == pytest.approx(
+            expected["maximum_overlap_ratio"]
+        ), case["id"]
+        assert [warning["code"] for warning in first["warnings"]] == expected[
+            "warning_codes"
+        ], case["id"]
+        assert len(first["missing_fields"]) == expected[
+            "missing_field_count"
+        ], case["id"]
+        assert first["missing_fields"] == sorted(first["missing_fields"])
+        results.append({"opening_quality_metrics": first})
+        expected_duplicate_total += expected["duplicates"]
+        expected_overlap_total += expected["overlaps"]
+        expected_overlap_area += expected["overlap_area"]
+
+    analysis = analyze_opening_quality(results)
+    assert analysis["collision_totals"]["exact_duplicate_pair_count"] == (
+        expected_duplicate_total
+    )
+    assert analysis["collision_totals"]["overlapping_pair_count"] == (
+        expected_overlap_total
+    )
+    assert analysis["collision_totals"]["total_overlap_area"] == pytest.approx(
+        expected_overlap_area
+    )
+    assert analysis["collision_calculable_candidate_count"] == len(
+        fixture["cases"]
+    )
+
+
+@pytest.mark.parametrize("openings", [None, "not-an-array", {"bad": "shape"}])
+def test_non_array_openings_are_not_calculated_without_inference(
+    openings: object,
+) -> None:
+    result = calculate(candidate(openings))
+    assert result["calculation_status"] == "NOT_CALCULATED"
+    assert result["distribution"]["calculation_status"] == "NOT_CALCULATED"
+    assert result["collision"]["calculation_status"] == "NOT_CALCULATED"
+    assert result["missing_fields"] == ["$.building.openings"]
+    warning_codes = {warning["code"] for warning in result["warnings"]}
+    assert warning_codes == {
+        "DISTRIBUTION_INPUT_UNAVAILABLE",
+        "OPENINGS_NOT_ARRAY",
+    }
+
+
+def test_all_invalid_openings_are_partial_and_json_serializable() -> None:
+    result = calculate(
+        candidate(
+            [
+                {"type": "window"},
+                opening(wall="ceiling"),
+                opening(width=True),
+            ]
+        )
+    )
+    assert result["calculation_status"] == "PARTIAL"
+    assert result["distribution"]["calculation_status"] == "PARTIAL"
+    assert result["collision"]["calculation_status"] == "PARTIAL"
+    assert result["distribution"]["analyzed_opening_count"] == 0
+    assert result["collision"]["analyzed_opening_count"] == 0
+    json.dumps(result, allow_nan=False)
