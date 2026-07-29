@@ -602,6 +602,11 @@ def test_opening_quality_analysis_groups_distribution_and_collision(
     }
     assert analysis["candidates_with_exact_duplicates"] == 1
     assert analysis["candidates_with_overlaps"] == 1
+    assert analysis["collision_calculable_candidate_count"] == 2
+    assert analysis["collision_detection_rate"] == pytest.approx(1 / 2)
+    assert analysis["collision_detection_rate_among_calculable"] == (
+        pytest.approx(1 / 2)
+    )
     assert analysis["distribution_statistics"][
         "maximum_wall_concentration_ratio"
     ]["mean"] == pytest.approx(0.625)
@@ -617,6 +622,110 @@ def test_opening_quality_analysis_groups_distribution_and_collision(
         "collision_totals"
     ]["overlapping_pair_count"] == 2
     assert "Opening quality:" in print_analysis_summary(report)
+
+
+def test_collision_rates_separate_all_and_calculable_denominators(
+    tmp_path: Path,
+) -> None:
+    def opening_metrics(
+        status: str,
+        duplicates: int | None,
+        overlaps: int | None,
+    ) -> dict:
+        return {
+            "opening_quality_metrics_schema_version": "1.0",
+            "calculation_status": status,
+            "distribution": {},
+            "collision": {
+                "exact_duplicate_pair_count": duplicates,
+                "overlapping_pair_count": overlaps,
+                "total_overlap_area": None,
+                "maximum_overlap_ratio": None,
+            },
+            "missing_fields": [],
+            "warnings": [],
+        }
+
+    report = report_for(
+        tmp_path,
+        (
+            "session.json",
+            [
+                candidate(
+                    1,
+                    90,
+                    opening_quality=opening_metrics("COMPLETE", 1, 0),
+                ),
+                candidate(
+                    2,
+                    80,
+                    opening_quality=opening_metrics("COMPLETE", 0, 0),
+                ),
+                candidate(
+                    3,
+                    70,
+                    opening_quality=opening_metrics(
+                        "NOT_CALCULATED", None, None
+                    ),
+                ),
+            ],
+            True,
+            1,
+        ),
+    )
+    analysis = report["opening_quality_analysis"]
+
+    assert analysis["collision_detection_rate"] == pytest.approx(1 / 3)
+    assert analysis["collision_calculable_candidate_count"] == 2
+    assert analysis["collision_detection_rate_among_calculable"] == (
+        pytest.approx(1 / 2)
+    )
+
+
+def test_collision_rate_excludes_absent_and_malformed_values(
+    tmp_path: Path,
+) -> None:
+    not_calculated = {
+        "opening_quality_metrics_schema_version": "1.0",
+        "calculation_status": "NOT_CALCULATED",
+        "distribution": {},
+        "collision": {
+            "exact_duplicate_pair_count": None,
+            "overlapping_pair_count": None,
+        },
+        "missing_fields": [],
+        "warnings": [],
+    }
+    malformed = {
+        "opening_quality_metrics_schema_version": "1.0",
+        "calculation_status": "UNKNOWN",
+        "distribution": {},
+        "collision": {
+            "exact_duplicate_pair_count": "invalid",
+            "overlapping_pair_count": float("inf"),
+        },
+        "missing_fields": [],
+        "warnings": [],
+    }
+    report = report_for(
+        tmp_path,
+        (
+            "session.json",
+            [
+                candidate(1, 90, opening_quality=not_calculated),
+                candidate(2, 80, opening_quality=malformed),
+                candidate(3, 70),
+            ],
+            True,
+            1,
+        ),
+    )
+    analysis = report["opening_quality_analysis"]
+
+    assert "collision_detection_rate" in analysis
+    assert analysis["collision_detection_rate"] == 0
+    assert analysis["collision_calculable_candidate_count"] == 0
+    assert analysis["collision_detection_rate_among_calculable"] is None
 
 
 def test_opening_quality_statistics_session_model_and_prompt_groups(
@@ -692,6 +801,12 @@ def test_opening_quality_statistics_session_model_and_prompt_groups(
     assert report["opening_quality_analysis"]["collision_detection_rate"] == (
         pytest.approx(1 / 3)
     )
+    assert report["opening_quality_analysis"][
+        "collision_calculable_candidate_count"
+    ] == 3
+    assert report["opening_quality_analysis"][
+        "collision_detection_rate_among_calculable"
+    ] == pytest.approx(1 / 3)
     assert report["opening_quality_analysis"]["warning_candidate_rate"] == (
         pytest.approx(1 / 3)
     )

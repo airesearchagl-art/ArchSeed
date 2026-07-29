@@ -544,6 +544,7 @@ def analyze_opening_quality(
     candidates_with_duplicates = 0
     candidates_with_overlaps = 0
     candidates_with_any_collision = 0
+    collision_calculable_candidate_count = 0
     candidates_with_warnings = 0
     analyzed_candidates = 0
     malformed_records = 0
@@ -601,6 +602,9 @@ def analyze_opening_quality(
         )
         overlap_count = _finite_number(collision.get("overlapping_pair_count"))
         overlap_area = _finite_number(collision.get("total_overlap_area"))
+        collision_calculable_candidate_count += int(
+            duplicate_count is not None or overlap_count is not None
+        )
         if duplicate_count is not None:
             collision_totals["exact_duplicate_pair_count"] += int(
                 duplicate_count
@@ -652,9 +656,18 @@ def analyze_opening_quality(
         "collision_totals": collision_totals,
         "candidates_with_exact_duplicates": candidates_with_duplicates,
         "candidates_with_overlaps": candidates_with_overlaps,
+        "collision_calculable_candidate_count": (
+            collision_calculable_candidate_count
+        ),
         "collision_detection_rate": (
             candidates_with_any_collision / analyzed_candidates
             if analyzed_candidates
+            else None
+        ),
+        "collision_detection_rate_among_calculable": (
+            candidates_with_any_collision
+            / collision_calculable_candidate_count
+            if collision_calculable_candidate_count
             else None
         ),
         "candidates_with_warnings": candidates_with_warnings,
@@ -1142,6 +1155,18 @@ def print_analysis_summary(report: dict[str, Any]) -> str:
         (
             "Overlapping pairs: "
             f"{opening_quality['collision_totals']['overlapping_pair_count']}"
+        ),
+        (
+            "Collision detection rate (all opening quality records): "
+            f"{display(opening_quality['collision_detection_rate'])}"
+        ),
+        (
+            "Collision-calculable candidates: "
+            f"{opening_quality['collision_calculable_candidate_count']}"
+        ),
+        (
+            "Collision detection rate (calculable candidates): "
+            f"{display(opening_quality['collision_detection_rate_among_calculable'])}"
         ),
         "",
         "Warnings:",
