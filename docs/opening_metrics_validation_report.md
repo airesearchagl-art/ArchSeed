@@ -162,6 +162,15 @@ Analysis `0.4` preserves prior fields and adds:
 - collision-vs-distribution session differences
 - deterministic reproducibility metadata
 
+`calculation_status_distribution` includes `COMPLETE`, `PARTIAL`,
+`NOT_CALCULATED`, and `UNAVAILABLE` across all candidate records.
+`calculation_status_rates` divides each of those counts by all candidate
+records. `calculation_status_rates_among_available` excludes `UNAVAILABLE` and
+uses `candidates_with_opening_quality_metrics` as its denominator. The
+available-rate field is `null` when no Opening Metrics payload is available;
+both rate groups are `null` for an empty input. An absent Opening Metrics
+payload is `UNAVAILABLE`, not a malformed record.
+
 Legacy session-only, summary-only, mixed, missing-schema, absent-field, and
 malformed inputs remain readable. Mixed schema versions produce a warning and
 are not silently inferred.

@@ -7,6 +7,7 @@ from pathlib import Path
 import pytest
 
 from tools.analyze_candidate_scores import (
+    analyze_opening_quality,
     analyze_score_distribution,
     build_analysis_report,
     expand_input_paths,
@@ -867,6 +868,102 @@ def test_collision_rate_excludes_absent_and_malformed_values(
     assert analysis["collision_detection_rate_among_calculable"] is None
     assert analysis["duplicate_detection_rate_among_calculable"] is None
     assert analysis["overlap_detection_rate_among_calculable"] is None
+
+
+def test_calculation_status_rates_use_explicit_denominators(
+    tmp_path: Path,
+) -> None:
+    def metrics(status: str) -> dict:
+        return {
+            "opening_quality_metrics_schema_version": "1.0",
+            "calculation_status": status,
+            "distribution": {"calculation_status": status},
+            "collision": {
+                "calculation_status": status,
+                "exact_duplicate_pair_count": (
+                    0 if status == "COMPLETE" else None
+                ),
+                "overlapping_pair_count": (
+                    0 if status == "COMPLETE" else None
+                ),
+                "total_overlap_area": (
+                    0 if status == "COMPLETE" else None
+                ),
+                "maximum_overlap_ratio": (
+                    0 if status == "COMPLETE" else None
+                ),
+            },
+            "missing_fields": [],
+            "warnings": [],
+        }
+
+    report = report_for(
+        tmp_path,
+        (
+            "session.json",
+            [
+                candidate(1, 90, opening_quality=metrics("COMPLETE")),
+                candidate(
+                    2,
+                    None,
+                    opening_quality=metrics("NOT_CALCULATED"),
+                ),
+                candidate(3, None),
+            ],
+            True,
+            1,
+        ),
+    )
+    analysis = report["opening_quality_analysis"]
+
+    assert analysis["total_candidate_records"] == 3
+    assert analysis["candidates_with_opening_quality_metrics"] == 2
+    assert analysis["calculation_status_distribution"] == {
+        "COMPLETE": 1,
+        "NOT_CALCULATED": 1,
+        "UNAVAILABLE": 1,
+    }
+    assert analysis["calculation_status_rates"] == {
+        "COMPLETE": pytest.approx(1 / 3),
+        "NOT_CALCULATED": pytest.approx(1 / 3),
+        "UNAVAILABLE": pytest.approx(1 / 3),
+    }
+    assert sum(analysis["calculation_status_rates"].values()) == pytest.approx(
+        1
+    )
+    assert analysis["calculation_status_rates_among_available"] == {
+        "COMPLETE": pytest.approx(1 / 2),
+        "NOT_CALCULATED": pytest.approx(1 / 2),
+    }
+    assert sum(
+        analysis["calculation_status_rates_among_available"].values()
+    ) == pytest.approx(1)
+    assert analysis["malformed_opening_metric_record_count"] == 0
+
+
+def test_calculation_status_rates_are_null_for_empty_records() -> None:
+    analysis = analyze_opening_quality([])
+
+    assert analysis["total_candidate_records"] == 0
+    assert analysis["calculation_status_distribution"] == {}
+    assert analysis["calculation_status_rates"] is None
+    assert analysis["calculation_status_rates_among_available"] is None
+
+
+def test_all_unavailable_records_have_no_available_status_rates() -> None:
+    analysis = analyze_opening_quality(
+        [
+            {"opening_quality_metrics": {}},
+            {"opening_quality_metrics": {}},
+        ]
+    )
+
+    assert analysis["calculation_status_distribution"] == {
+        "UNAVAILABLE": 2
+    }
+    assert analysis["calculation_status_rates"] == {"UNAVAILABLE": 1}
+    assert analysis["calculation_status_rates_among_available"] is None
+    assert analysis["malformed_opening_metric_record_count"] == 0
 
 
 def test_collision_percentiles_are_deterministic_linear_interpolation(

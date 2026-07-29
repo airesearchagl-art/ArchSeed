@@ -740,16 +740,33 @@ def analyze_opening_quality(
             "null_count": null_counts[name],
         }
 
+    total_candidate_records = len(records)
     status_distribution = dict(sorted(status_counts.items()))
+    available_status_distribution = {
+        status: count
+        for status, count in status_distribution.items()
+        if status != "UNAVAILABLE"
+    }
     return {
+        "total_candidate_records": total_candidate_records,
         "candidates_with_opening_quality_metrics": analyzed_candidates,
         "calculation_status_distribution": status_distribution,
-        "calculation_status_rates": {
-            status: (
-                count / analyzed_candidates if analyzed_candidates else None
-            )
-            for status, count in status_distribution.items()
-        },
+        "calculation_status_rates": (
+            {
+                status: count / total_candidate_records
+                for status, count in status_distribution.items()
+            }
+            if total_candidate_records
+            else None
+        ),
+        "calculation_status_rates_among_available": (
+            {
+                status: count / analyzed_candidates
+                for status, count in available_status_distribution.items()
+            }
+            if analyzed_candidates
+            else None
+        ),
         "distribution_status_distribution": dict(
             sorted(distribution_statuses.items())
         ),
