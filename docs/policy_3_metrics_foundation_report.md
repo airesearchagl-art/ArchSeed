@@ -39,6 +39,11 @@ The rectangle-only schema makes bounding-box fill ratio constantly `1.0`, so it
 is excluded. Perimeter-to-area ratio is not Score-ready without scale handling.
 Compactness and aspect deviation are strongly redundant for rectangles.
 
+When an explicit openings array is empty, completeness and reference coverage
+ratios are `1.0` because no opening record is incomplete or unresolved. This is
+only an empty-set data-completeness definition: it does not assert that
+openings exist, assess opening quality, or contribute to Score.
+
 ## Status And Warnings
 
 Overall and component status use `COMPLETE`, `PARTIAL`, or `NOT_CALCULATED`.

@@ -477,6 +477,14 @@ candidates across 3 local models and 8 anonymous prompts. Only one of seven
 comparable sessions showed a Metric difference, so Policy 3.0, Score
 connection, and Ranking remain deferred.
 
+Opening Metrics schema `1.0` owns opening distribution and
+duplicate/overlap observations and uses the fixed `0.000001 mm` tolerance.
+Candidate Quality Metrics schema `2.0` separately owns footprint geometry,
+opening geometry completeness, wall assignment coverage, and level reference
+coverage. Its geometry and footprint schema versions are independently `1.0`.
+All Metric schema versions are independent of Score versions, and neither
+Metric family is connected to Score, Best Candidate selection, or Ranking.
+
 The first Policy v2 real-data comparison is recorded in
 [Score Policy v1/v2 Distribution Comparison](docs/score_policy_v1_v2_distribution.md).
 The tested v2 dataset remained concentrated at 100 points, so Ranking remains
@@ -491,8 +499,10 @@ Policy 3.0 because it changes component semantics. The provisional formulas
 are not implemented. Offline simulation still showed within-session ties, so
 Ranking remains blocked pending broader metrics and a new distribution review.
 
-The follow-up
+The
 [Additional Candidate Quality Metrics Design](docs/candidate_quality_metrics_extension_design.md)
+records the design path for this production foundation. Items not included in
+the foundation remain prototypes or future work.
 
 ## Policy 3 Metrics Foundation
 
@@ -516,13 +526,6 @@ python tools/simulate_policy3_foundation.py draft_sessions/policy3_reanalysis/*.
 The Policy 3 trial is design-only and is never used for Selection or Ranking.
 See the [Policy 3 Metrics Foundation Report](docs/policy_3_metrics_foundation_report.md)
 for formulas, units, offline results, and the current decision.
-now records opening distribution and duplicate/overlap observations as
-production opening Metric schema `1.0`, using the explicit fixed tolerance
-`0.000001 mm`. Wall bounds, level reference, and compactness remain prototype
-observations. Saved v2 candidates showed prompt-to-prompt differences but no
-within-session differences. The next phase is broader real-data and tolerance
-validation; no opening Metric is connected to Score, Best Candidate selection,
-or Ranking.
 
 ## v0.1 Scope
 
