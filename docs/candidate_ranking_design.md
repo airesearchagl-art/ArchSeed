@@ -103,3 +103,9 @@ The current selector remains unchanged, and score is not used for selection.
 Additional deterministic metrics, a new score policy implementation, and a new
 distribution review are required before a separate Ranking Policy can be
 considered.
+
+Policy 3 foundation trials remain design-only. They removed global 100-point
+concentration but produced no within-session differences across 17 comparable
+sessions. Ranking remains blocked pending Metric adjustment and revalidation.
+See the
+[Policy 3 Metrics Foundation Report](policy_3_metrics_foundation_report.md).

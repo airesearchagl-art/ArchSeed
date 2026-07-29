@@ -11,6 +11,9 @@ try:
     from tools.candidate_opening_quality import (
         calculate_opening_quality_metrics,
     )
+    from tools.candidate_policy3_metrics import (
+        calculate_policy3_foundation_metrics,
+    )
     from tools.candidate_quality import calculate_candidate_quality
     from tools.candidate_quality_score import calculate_quality_score
     from tools.generate_with_lmstudio import (
@@ -33,6 +36,7 @@ try:
     )
 except ModuleNotFoundError:
     from candidate_opening_quality import calculate_opening_quality_metrics
+    from candidate_policy3_metrics import calculate_policy3_foundation_metrics
     from candidate_quality import calculate_candidate_quality
     from candidate_quality_score import calculate_quality_score
     from generate_with_lmstudio import (
@@ -188,6 +192,12 @@ def _add_quality_metrics(record: dict[str, Any], candidate_path: Path) -> None:
     record["opening_quality_metrics"] = calculate_opening_quality_metrics(
         candidate_json,
         validation_status=final_status,
+    )
+    record["candidate_quality_metrics"] = (
+        calculate_policy3_foundation_metrics(
+            candidate_json,
+            validation_status=final_status,
+        )
     )
 
 
@@ -345,6 +355,9 @@ def build_candidate_summary(session: dict[str, Any]) -> dict[str, Any]:
                 "opening_quality_metrics": candidate.get(
                     "opening_quality_metrics", {}
                 ),
+                "candidate_quality_metrics": candidate.get(
+                    "candidate_quality_metrics", {}
+                ),
                 "quality_score": candidate.get("quality_score"),
                 "quality_score_raw": candidate.get("quality_score_raw"),
                 "quality_score_status": candidate.get(
@@ -402,6 +415,9 @@ def format_candidate_summary(summary: dict[str, Any]) -> str:
     for candidate in summary["candidates"]:
         metrics = candidate.get("quality_metrics", {})
         opening_metrics = candidate.get("opening_quality_metrics", {})
+        policy3_metrics = candidate.get("candidate_quality_metrics", {})
+        footprint_metrics = policy3_metrics.get("footprint", {})
+        assignment_metrics = policy3_metrics.get("opening_assignment", {})
         distribution = opening_metrics.get("distribution", {})
         collision = opening_metrics.get("collision", {})
         lines.extend(
@@ -429,6 +445,22 @@ def format_candidate_summary(summary: dict[str, Any]) -> str:
                 (
                     "  opening_quality_status: "
                     f"{opening_metrics.get('calculation_status')}"
+                ),
+                (
+                    "  candidate_quality_metrics_status: "
+                    f"{policy3_metrics.get('calculation_status')}"
+                ),
+                (
+                    "  normalized_compactness: "
+                    f"{footprint_metrics.get('normalized_compactness')}"
+                ),
+                (
+                    "  opening_geometry_completeness_ratio: "
+                    f"{assignment_metrics.get('opening_geometry_completeness_ratio')}"
+                ),
+                (
+                    "  wall_assignment_coverage_ratio: "
+                    f"{assignment_metrics.get('wall_assignment_coverage_ratio')}"
                 ),
                 (
                     "  maximum_wall_concentration_ratio: "

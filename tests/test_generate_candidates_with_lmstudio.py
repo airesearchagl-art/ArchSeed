@@ -173,6 +173,18 @@ def test_generate_candidates_writes_comparison_session_and_best_json(
     assert saved_session["candidates"][1]["quality_metrics"][
         "footprint_area"
     ] == pytest.approx(48_000_000.0)
+    assert (
+        saved_session["candidates"][1]["candidate_quality_metrics"][
+            "candidate_quality_metrics_schema_version"
+        ]
+        == "2.0"
+    )
+    assert (
+        saved_session["candidates"][1]["candidate_quality_metrics"][
+            "footprint"
+        ]["footprint_perimeter_mm"]
+        == pytest.approx(28_000.0)
+    )
     assert saved_session["candidates"][0]["quality_score_status"] == "COMPLETE"
     assert saved_session["candidates"][0]["quality_score"] == 65
     assert saved_session["candidates"][1]["quality_score"] == 75
@@ -190,6 +202,12 @@ def test_generate_candidates_writes_comparison_session_and_best_json(
     assert summary["model_id"] == "fixture-model"
     assert summary["prompt_id"] == "rectangular-office"
     assert summary["candidates"][1]["quality_score_version"] == "2.0"
+    assert (
+        summary["candidates"][1]["candidate_quality_metrics"][
+            "geometry_quality_metrics_schema_version"
+        ]
+        == "1.0"
+    )
     assert (
         summary["candidates"][1]["opening_quality_metrics"][
             "collision"

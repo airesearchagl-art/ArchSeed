@@ -7,11 +7,13 @@ from pathlib import Path
 import pytest
 
 from tools.analyze_candidate_scores import (
+    analyze_candidate_quality_metrics,
     analyze_opening_quality,
     analyze_score_distribution,
     build_analysis_report,
     expand_input_paths,
     main,
+    normalize_candidate_record,
     normalize_repair_status,
     print_analysis_summary,
 )
@@ -36,6 +38,8 @@ def candidate(
     breakdown: dict | None = None,
     score_version: str | None = None,
     opening_quality: dict | None = None,
+    candidate_quality: dict | None = None,
+    quality_metrics: dict | None = None,
 ) -> dict:
     record = {
         "candidate_index": index,
@@ -61,6 +65,10 @@ def candidate(
         record["quality_score_version"] = score_version
     if opening_quality is not None:
         record["opening_quality_metrics"] = opening_quality
+    if candidate_quality is not None:
+        record["candidate_quality_metrics"] = candidate_quality
+    if quality_metrics is not None:
+        record["quality_metrics"] = quality_metrics
     return record
 
 
@@ -1337,6 +1345,226 @@ def test_possible_duplicates_are_reported_but_retained(tmp_path: Path) -> None:
 
 def test_unknown_repair_value_is_not_assumed_to_be_unrepaired() -> None:
     assert normalize_repair_status({"repair_status": "MAYBE"}) == "UNKNOWN"
+
+
+def policy3_metrics(
+    *,
+    perimeter: object = 40_000.0,
+    perimeter_area_ratio: object = 0.0004,
+    compactness: object = 0.7853981633974483,
+    aspect_deviation: object = 0.0,
+    opening_completeness: object = 1.0,
+    wall_coverage: object = 1.0,
+    level_coverage: object = 1.0,
+    status: str = "COMPLETE",
+    version: str = "2.0",
+) -> dict:
+    return {
+        "candidate_quality_metrics_schema_version": version,
+        "geometry_quality_metrics_schema_version": "1.0",
+        "footprint_quality_metrics_schema_version": "1.0",
+        "calculation_status": status,
+        "footprint": {
+            "footprint_perimeter_mm": perimeter,
+            "perimeter_to_area_ratio_per_mm": perimeter_area_ratio,
+            "normalized_compactness": compactness,
+            "footprint_aspect_deviation": aspect_deviation,
+        },
+        "opening_assignment": {
+            "opening_geometry_completeness_ratio": opening_completeness,
+            "wall_assignment_coverage_ratio": wall_coverage,
+            "level_reference_coverage_ratio": level_coverage,
+        },
+        "missing_fields": [],
+        "warnings": [],
+    }
+
+
+def test_policy3_metric_analysis_distinguishes_absent_null_and_malformed() -> None:
+    complete = candidate(
+        1,
+        90,
+        candidate_quality=policy3_metrics(),
+    )
+    null_metric = candidate(
+        2,
+        90,
+        candidate_quality=policy3_metrics(perimeter=None),
+    )
+    malformed_metric = candidate(
+        3,
+        90,
+        candidate_quality=policy3_metrics(perimeter=True),
+    )
+    absent = candidate(4, 90)
+    null_group = candidate(5, 90)
+    null_group["candidate_quality_metrics"] = None
+    malformed_group = candidate(6, 90)
+    malformed_group["candidate_quality_metrics"] = "invalid"
+    normalized = [
+        normalize_candidate_record(
+            item,
+            source_file="fixture.json",
+            selected_candidate_path=None,
+        )
+        for item in (
+            complete,
+            null_metric,
+            malformed_metric,
+            absent,
+            null_group,
+            malformed_group,
+        )
+    ]
+    analysis = analyze_candidate_quality_metrics(normalized)
+    perimeter = analysis["metric_statistics"]["footprint_perimeter_mm"]
+    assert analysis["total_candidate_records"] == 6
+    assert analysis["candidates_with_candidate_quality_metrics"] == 3
+    assert analysis["calculation_status_distribution"] == {
+        "COMPLETE": 3,
+        "UNAVAILABLE": 3,
+    }
+    assert analysis["top_level_availability_distribution"] == {
+        "absent": 1,
+        "available": 3,
+        "malformed": 1,
+        "null": 1,
+    }
+    assert perimeter["count"] == 1
+    assert perimeter["null_count"] == 1
+    assert perimeter["absent_count"] == 3
+    assert analysis["malformed_candidate_quality_metric_record_count"] == 2
+
+
+def test_policy3_metric_report_groups_schema_session_model_and_prompt(
+    tmp_path: Path,
+) -> None:
+    first = tmp_path / "first.json"
+    second = tmp_path / "second.json"
+    write_document(
+        first,
+        [
+            candidate(
+                1,
+                90,
+                candidate_quality=policy3_metrics(compactness=0.7),
+                quality_metrics={"aspect_ratio": 1.0, "footprint_area": 100.0},
+            ),
+            candidate(
+                2,
+                90,
+                candidate_quality=policy3_metrics(compactness=0.6),
+                quality_metrics={"aspect_ratio": 2.0, "footprint_area": 200.0},
+            ),
+        ],
+        model_id="model-a",
+        prompt_id="prompt-a",
+    )
+    write_document(
+        second,
+        [
+            candidate(
+                1,
+                90,
+                candidate_quality=policy3_metrics(
+                    compactness=0.5,
+                    version="3.0",
+                ),
+                quality_metrics={"aspect_ratio": 3.0, "footprint_area": 300.0},
+            )
+        ],
+        model_id="model-b",
+        prompt_id="prompt-b",
+    )
+    report = build_analysis_report(
+        [first, second],
+        generated_at="fixed",
+        cwd=tmp_path,
+    )
+    analysis = report["candidate_quality_metrics_analysis"]
+    assert analysis["metric_statistics"]["normalized_compactness"][
+        "unique_value_count"
+    ] == 3
+    assert report["candidate_quality_metrics_session_variation"][
+        "sessions_with_any_metric_difference"
+    ] == 1
+    assert report["candidate_quality_metrics_session_variation"][
+        "all_candidates_equal_session_rate"
+    ] == 0
+    assert len(report["candidate_quality_metrics_by_session"]) == 2
+    assert set(report["candidate_quality_metrics_by_model"]) == {
+        "model-a",
+        "model-b",
+    }
+    assert set(report["candidate_quality_metrics_by_prompt"]) == {
+        "prompt-a",
+        "prompt-b",
+    }
+    assert set(report["candidate_quality_metrics_by_schema_version"]) == {
+        "2.0",
+        "3.0",
+    }
+    assert any(
+        "candidate quality Metric schema versions" in warning
+        for warning in report["analysis_warnings"]
+    )
+    assert report["reproducibility_metadata"][
+        "candidate_quality_metrics_recalculated"
+    ] is False
+
+
+def test_policy3_metric_analysis_reports_constant_and_zero_variance() -> None:
+    normalized = [
+        normalize_candidate_record(
+            candidate(
+                index,
+                100,
+                candidate_quality=policy3_metrics(
+                    perimeter=40_000.0,
+                    compactness=0.75 if index == 1 else 0.5,
+                ),
+            ),
+            source_file="fixture.json",
+            selected_candidate_path=None,
+        )
+        for index in (1, 2)
+    ]
+    analysis = analyze_candidate_quality_metrics(normalized)
+    assert "footprint_perimeter_mm" in analysis["constant_metrics"]
+    assert "footprint_perimeter_mm" in analysis["zero_variance_metrics"]
+    assert "normalized_compactness" not in analysis["constant_metrics"]
+
+
+def test_policy3_correlations_are_diagnostic_and_safe_for_zero_variance(
+    tmp_path: Path,
+) -> None:
+    path = tmp_path / "session.json"
+    write_document(
+        path,
+        [
+            candidate(
+                1,
+                90,
+                candidate_quality=policy3_metrics(compactness=0.8),
+                quality_metrics={"aspect_ratio": 1.0, "footprint_area": 100.0},
+            ),
+            candidate(
+                2,
+                90,
+                candidate_quality=policy3_metrics(compactness=0.6),
+                quality_metrics={"aspect_ratio": 2.0, "footprint_area": 100.0},
+            ),
+        ],
+    )
+    correlations = build_analysis_report(
+        [path], generated_at="fixed", cwd=tmp_path
+    )["candidate_quality_metrics_correlations"]
+    aspect = correlations["aspect_ratio_vs_normalized_compactness"]
+    area = correlations["footprint_area_vs_perimeter_to_area_ratio"]
+    assert aspect["status"] == "CALCULATED"
+    assert aspect["purpose"] == "DIAGNOSTIC_ONLY"
+    assert area["status"] == "NOT_CALCULATED"
+    assert area["pearson_correlation"] is None
 
 
 def test_analysis_does_not_change_selection_or_scoring_functions() -> None:

@@ -13,7 +13,7 @@ from pathlib import Path
 from typing import Any, Callable, Iterable
 
 
-ANALYSIS_VERSION = "0.4"
+ANALYSIS_VERSION = "0.5"
 KNOWN_SCORE_STATUSES = ("COMPLETE", "PARTIAL", "NOT_CALCULATED")
 RAW_REPAIR_STATUSES = (
     "NOT_NEEDED",
@@ -47,6 +47,30 @@ KNOWN_BREAKDOWN_ITEMS = (
     "opening_completeness",
     "geometry_plausibility",
 )
+POLICY3_METRIC_PATHS = {
+    "footprint_perimeter_mm": ("footprint", "footprint_perimeter_mm"),
+    "perimeter_to_area_ratio_per_mm": (
+        "footprint",
+        "perimeter_to_area_ratio_per_mm",
+    ),
+    "normalized_compactness": ("footprint", "normalized_compactness"),
+    "footprint_aspect_deviation": (
+        "footprint",
+        "footprint_aspect_deviation",
+    ),
+    "opening_geometry_completeness_ratio": (
+        "opening_assignment",
+        "opening_geometry_completeness_ratio",
+    ),
+    "wall_assignment_coverage_ratio": (
+        "opening_assignment",
+        "wall_assignment_coverage_ratio",
+    ),
+    "level_reference_coverage_ratio": (
+        "opening_assignment",
+        "level_reference_coverage_ratio",
+    ),
+}
 LOCAL_PATH_PATTERN = re.compile(r"(?<!\w)(?:[A-Za-z]:[\\/]|/)[^\s\"']+")
 
 
@@ -178,6 +202,9 @@ def normalize_candidate_record(
             "quality_score_breakdown": {},
             "quality_score_warnings": [],
             "opening_quality_metrics": {},
+            "candidate_quality_metrics": {},
+            "candidate_quality_metrics_availability": "malformed",
+            "quality_metrics": {},
             "identity": None,
             "malformed": True,
         }
@@ -232,6 +259,23 @@ def normalize_candidate_record(
     if not isinstance(opening_quality, dict):
         opening_quality = {}
         malformed = True
+    if "candidate_quality_metrics" not in candidate:
+        candidate_quality_metrics = {}
+        candidate_quality_metrics_availability = "absent"
+    elif candidate["candidate_quality_metrics"] is None:
+        candidate_quality_metrics = {}
+        candidate_quality_metrics_availability = "null"
+    elif isinstance(candidate["candidate_quality_metrics"], dict):
+        candidate_quality_metrics = candidate["candidate_quality_metrics"]
+        candidate_quality_metrics_availability = "available"
+    else:
+        candidate_quality_metrics = {}
+        candidate_quality_metrics_availability = "malformed"
+        malformed = True
+    quality_metrics = candidate.get("quality_metrics", {})
+    if not isinstance(quality_metrics, dict):
+        quality_metrics = {}
+        malformed = True
 
     return {
         "source_file": source_file,
@@ -248,6 +292,11 @@ def normalize_candidate_record(
         "quality_score_breakdown": breakdown,
         "quality_score_warnings": warnings,
         "opening_quality_metrics": opening_quality,
+        "candidate_quality_metrics": candidate_quality_metrics,
+        "candidate_quality_metrics_availability": (
+            candidate_quality_metrics_availability
+        ),
+        "quality_metrics": quality_metrics,
         "identity": identity,
         "malformed": malformed,
     }
@@ -980,6 +1029,440 @@ def analyze_opening_groups(
     }
 
 
+def _metric_statistics(
+    values: list[float],
+    *,
+    absent_count: int,
+    null_count: int,
+) -> dict[str, Any]:
+    frequency = Counter(values)
+    variance = statistics.pvariance(values) if values else None
+    return {
+        "count": len(values),
+        "minimum": min(values) if values else None,
+        "maximum": max(values) if values else None,
+        "mean": statistics.fmean(values) if values else None,
+        "median": statistics.median(values) if values else None,
+        "population_variance": variance,
+        "population_standard_deviation": (
+            statistics.pstdev(values) if values else None
+        ),
+        "unique_value_count": len(frequency),
+        "zero_count": sum(value == 0 for value in values),
+        "nonzero_count": sum(value != 0 for value in values),
+        "absent_count": absent_count,
+        "null_count": null_count,
+    }
+
+
+def analyze_candidate_quality_metrics(
+    records: list[dict[str, Any]],
+) -> dict[str, Any]:
+    status_counts: Counter[str] = Counter()
+    schema_versions = {
+        "candidate_quality_metrics_schema_version": Counter(),
+        "geometry_quality_metrics_schema_version": Counter(),
+        "footprint_quality_metrics_schema_version": Counter(),
+    }
+    warning_codes: Counter[str] = Counter()
+    missing_fields: Counter[str] = Counter()
+    metric_values = {name: [] for name in POLICY3_METRIC_PATHS}
+    absent_counts: Counter[str] = Counter()
+    null_counts: Counter[str] = Counter()
+    available_count = 0
+    malformed_count = 0
+    top_level_availability: Counter[str] = Counter()
+
+    for record in records:
+        metrics = record["candidate_quality_metrics"]
+        availability = record["candidate_quality_metrics_availability"]
+        top_level_availability[availability] += 1
+        if not metrics:
+            status_counts["UNAVAILABLE"] += 1
+            malformed_count += int(availability == "malformed")
+            for name in POLICY3_METRIC_PATHS:
+                absent_counts[name] += 1
+            continue
+        available_count += 1
+        status = metrics.get("calculation_status")
+        status_counts[status if isinstance(status, str) else "UNKNOWN"] += 1
+        for field, versions in schema_versions.items():
+            raw_version = metrics.get(field)
+            versions[
+                raw_version
+                if isinstance(raw_version, str) and raw_version
+                else "unversioned"
+            ] += 1
+
+        raw_warnings = metrics.get("warnings", [])
+        if not isinstance(raw_warnings, list):
+            malformed_count += 1
+            raw_warnings = []
+        for warning in raw_warnings:
+            if isinstance(warning, dict) and isinstance(warning.get("code"), str):
+                warning_codes[warning["code"]] += 1
+            else:
+                malformed_count += 1
+        raw_missing = metrics.get("missing_fields", [])
+        if not isinstance(raw_missing, list):
+            malformed_count += 1
+            raw_missing = []
+        for field in raw_missing:
+            if isinstance(field, str):
+                missing_fields[field] += 1
+            else:
+                malformed_count += 1
+
+        for name, (group_name, field_name) in POLICY3_METRIC_PATHS.items():
+            group = metrics.get(group_name)
+            if not isinstance(group, dict) or field_name not in group:
+                absent_counts[name] += 1
+                continue
+            raw_value = group[field_name]
+            if raw_value is None:
+                null_counts[name] += 1
+                continue
+            value = _finite_number(raw_value)
+            if value is None:
+                malformed_count += 1
+                continue
+            metric_values[name].append(value)
+
+    statistics_by_metric = {
+        name: _metric_statistics(
+            values,
+            absent_count=absent_counts[name],
+            null_count=null_counts[name],
+        )
+        for name, values in metric_values.items()
+    }
+    constant_metrics = [
+        name
+        for name, item in statistics_by_metric.items()
+        if item["count"] > 0 and item["unique_value_count"] == 1
+    ]
+    zero_variance_metrics = [
+        name
+        for name, item in statistics_by_metric.items()
+        if item["count"] > 0 and item["population_variance"] == 0
+    ]
+    total = len(records)
+    status_distribution = dict(sorted(status_counts.items()))
+    available_statuses = {
+        status: count
+        for status, count in status_distribution.items()
+        if status != "UNAVAILABLE"
+    }
+    return {
+        "total_candidate_records": total,
+        "candidates_with_candidate_quality_metrics": available_count,
+        "top_level_availability_distribution": dict(
+            sorted(top_level_availability.items())
+        ),
+        "calculation_status_distribution": status_distribution,
+        "calculation_status_rates": (
+            {
+                status: count / total
+                for status, count in status_distribution.items()
+            }
+            if total
+            else None
+        ),
+        "calculation_status_rates_among_available": (
+            {
+                status: count / available_count
+                for status, count in available_statuses.items()
+            }
+            if available_count
+            else None
+        ),
+        "schema_version_distributions": {
+            field: dict(sorted(versions.items()))
+            for field, versions in schema_versions.items()
+        },
+        "metric_statistics": statistics_by_metric,
+        "constant_metrics": constant_metrics,
+        "zero_variance_metrics": zero_variance_metrics,
+        "warning_code_frequency": dict(sorted(warning_codes.items())),
+        "missing_field_frequency": dict(sorted(missing_fields.items())),
+        "malformed_candidate_quality_metric_record_count": malformed_count,
+        "malformed_candidate_quality_metric_rate": (
+            malformed_count / available_count if available_count else None
+        ),
+    }
+
+
+def analyze_candidate_quality_session_variation(
+    documents: list[dict[str, Any]],
+) -> dict[str, Any]:
+    sessions = []
+    comparable_session_count = 0
+    sessions_with_any_difference = 0
+    all_candidates_equal_session_count = 0
+    variation_counts: Counter[str] = Counter()
+    constant_counts: Counter[str] = Counter()
+    comparable_counts: Counter[str] = Counter()
+    for document in documents:
+        if not document["session_analyzable"]:
+            continue
+        analysis = analyze_candidate_quality_metrics(document["records"])
+        unique_counts = {
+            name: analysis["metric_statistics"][name]["unique_value_count"]
+            for name in POLICY3_METRIC_PATHS
+        }
+        value_counts = {
+            name: analysis["metric_statistics"][name]["count"]
+            for name in POLICY3_METRIC_PATHS
+        }
+        comparable = any(count >= 2 for count in value_counts.values())
+        has_difference = any(count > 1 for count in unique_counts.values())
+        comparable_session_count += int(comparable)
+        sessions_with_any_difference += int(comparable and has_difference)
+        all_candidates_equal_session_count += int(comparable and not has_difference)
+        for name in POLICY3_METRIC_PATHS:
+            variation_counts[name] += int(unique_counts[name] > 1)
+            constant_counts[name] += int(
+                value_counts[name] >= 2 and unique_counts[name] == 1
+            )
+            comparable_counts[name] += int(value_counts[name] >= 2)
+        sessions.append(
+            {
+                "source_file": document["source_file"],
+                "model_id": document["model_id"],
+                "prompt_id": document["prompt_id"],
+                "candidate_count": len(document["records"]),
+                "unique_value_counts": unique_counts,
+                "metric_value_counts": value_counts,
+                "comparable": comparable,
+                "has_any_metric_difference": has_difference,
+                "constant_metrics": [
+                    name
+                    for name in POLICY3_METRIC_PATHS
+                    if value_counts[name] >= 2 and unique_counts[name] == 1
+                ],
+            }
+        )
+    return {
+        "session_count": len(sessions),
+        "comparable_session_count": comparable_session_count,
+        "sessions_with_any_metric_difference": sessions_with_any_difference,
+        "all_candidates_equal_session_count": (
+            all_candidates_equal_session_count
+        ),
+        "difference_session_rate": (
+            sessions_with_any_difference / comparable_session_count
+            if comparable_session_count
+            else None
+        ),
+        "all_candidates_equal_session_rate": (
+            all_candidates_equal_session_count / comparable_session_count
+            if comparable_session_count
+            else None
+        ),
+        "sessions_with_metric_variation": {
+            name: variation_counts[name] for name in POLICY3_METRIC_PATHS
+        },
+        "sessions_where_metric_is_constant": {
+            name: constant_counts[name] for name in POLICY3_METRIC_PATHS
+        },
+        "all_candidates_equal_session_rate_by_metric": {
+            name: (
+                constant_counts[name] / comparable_counts[name]
+                if comparable_counts[name]
+                else None
+            )
+            for name in POLICY3_METRIC_PATHS
+        },
+        "constant_metrics_by_session": {
+            session["source_file"]: session["constant_metrics"]
+            for session in sessions
+        },
+        "sessions": sessions,
+    }
+
+
+def analyze_candidate_quality_groups(
+    documents: list[dict[str, Any]],
+    key: str,
+) -> dict[str, Any]:
+    groups: dict[str, list[dict[str, Any]]] = {}
+    for document in documents:
+        groups.setdefault(document[key], []).extend(document["records"])
+    return {
+        name: {
+            "candidate_count": len(records),
+            "analysis": analyze_candidate_quality_metrics(records),
+        }
+        for name, records in sorted(groups.items())
+    }
+
+
+def analyze_candidate_quality_schema_versions(
+    records: list[dict[str, Any]],
+) -> dict[str, Any]:
+    groups: dict[str, list[dict[str, Any]]] = {}
+    for record in records:
+        metrics = record["candidate_quality_metrics"]
+        if not metrics:
+            version = "unavailable"
+        else:
+            raw_version = metrics.get("candidate_quality_metrics_schema_version")
+            version = (
+                raw_version
+                if isinstance(raw_version, str) and raw_version
+                else "unversioned"
+            )
+        groups.setdefault(version, []).append(record)
+    return {
+        version: {
+            "candidate_count": len(version_records),
+            "analysis": analyze_candidate_quality_metrics(version_records),
+        }
+        for version, version_records in sorted(groups.items())
+    }
+
+
+def _nested_finite(
+    record: dict[str, Any],
+    root: str,
+    *path: str,
+) -> float | None:
+    value: Any = record.get(root)
+    for key in path:
+        if not isinstance(value, dict):
+            return None
+        value = value.get(key)
+    return _finite_number(value)
+
+
+def _pearson_correlation(pairs: list[tuple[float, float]]) -> float | None:
+    if len(pairs) < 2:
+        return None
+    x_values = [pair[0] for pair in pairs]
+    y_values = [pair[1] for pair in pairs]
+    x_mean = statistics.fmean(x_values)
+    y_mean = statistics.fmean(y_values)
+    x_delta = [value - x_mean for value in x_values]
+    y_delta = [value - y_mean for value in y_values]
+    denominator = math.sqrt(
+        sum(value * value for value in x_delta)
+        * sum(value * value for value in y_delta)
+    )
+    if denominator == 0:
+        return None
+    return sum(x * y for x, y in zip(x_delta, y_delta)) / denominator
+
+
+def analyze_candidate_quality_correlations(
+    records: list[dict[str, Any]],
+) -> dict[str, Any]:
+    definitions: dict[
+        str,
+        tuple[
+            Callable[[dict[str, Any]], float | None],
+            Callable[[dict[str, Any]], float | None],
+            str,
+        ],
+    ] = {
+        "aspect_ratio_vs_normalized_compactness": (
+            lambda record: _nested_finite(
+                record, "quality_metrics", "aspect_ratio"
+            ),
+            lambda record: _nested_finite(
+                record,
+                "candidate_quality_metrics",
+                "footprint",
+                "normalized_compactness",
+            ),
+            "Existing aspect ratio versus Policy 3 normalized compactness.",
+        ),
+        "aspect_ratio_vs_footprint_aspect_deviation": (
+            lambda record: _nested_finite(
+                record, "quality_metrics", "aspect_ratio"
+            ),
+            lambda record: _nested_finite(
+                record,
+                "candidate_quality_metrics",
+                "footprint",
+                "footprint_aspect_deviation",
+            ),
+            "Existing aspect ratio versus logarithmic aspect deviation.",
+        ),
+        "footprint_area_vs_perimeter_to_area_ratio": (
+            lambda record: _nested_finite(
+                record, "quality_metrics", "footprint_area"
+            ),
+            lambda record: _nested_finite(
+                record,
+                "candidate_quality_metrics",
+                "footprint",
+                "perimeter_to_area_ratio_per_mm",
+            ),
+            "Existing footprint area versus perimeter-to-area ratio.",
+        ),
+        "opening_completeness_vs_validation": (
+            lambda record: _nested_finite(
+                record,
+                "candidate_quality_metrics",
+                "opening_assignment",
+                "opening_geometry_completeness_ratio",
+            ),
+            lambda record: (
+                1.0
+                if record["final_validation_status"] == "VALID"
+                else (
+                    0.0
+                    if record["final_validation_status"] == "INVALID"
+                    else None
+                )
+            ),
+            "Validation encoding is VALID=1 and INVALID=0.",
+        ),
+        "wall_assignment_coverage_vs_opening_metric_status": (
+            lambda record: _nested_finite(
+                record,
+                "candidate_quality_metrics",
+                "opening_assignment",
+                "wall_assignment_coverage_ratio",
+            ),
+            lambda record: {
+                "COMPLETE": 1.0,
+                "PARTIAL": 0.5,
+                "NOT_CALCULATED": 0.0,
+            }.get(
+                (
+                    record["opening_quality_metrics"].get("calculation_status")
+                    if record["opening_quality_metrics"]
+                    else None
+                )
+            ),
+            (
+                "Opening Metric status encoding is COMPLETE=1, PARTIAL=0.5, "
+                "NOT_CALCULATED=0."
+            ),
+        ),
+    }
+    result = {}
+    for name, (x_getter, y_getter, note) in definitions.items():
+        pairs = []
+        for record in records:
+            x_value = x_getter(record)
+            y_value = y_getter(record)
+            if x_value is not None and y_value is not None:
+                pairs.append((x_value, y_value))
+        correlation = _pearson_correlation(pairs)
+        result[name] = {
+            "pair_count": len(pairs),
+            "pearson_correlation": correlation,
+            "status": (
+                "CALCULATED" if correlation is not None else "NOT_CALCULATED"
+            ),
+            "purpose": "DIAGNOSTIC_ONLY",
+            "note": note,
+        }
+    return result
+
+
 def _known_status_distribution(
     records: list[dict[str, Any]],
     key: str,
@@ -1182,6 +1665,9 @@ def analyze_version_partition(
             records, malformed_record_count=malformed_count
         ),
         "opening_quality_analysis": analyze_opening_quality(records),
+        "candidate_quality_metrics_analysis": (
+            analyze_candidate_quality_metrics(records)
+        ),
     }
 
 
@@ -1238,14 +1724,26 @@ def build_analysis_report(
         model_distribution[document["model_id"]] += len(document["records"])
         prompt_distribution[document["prompt_id"]] += len(document["records"])
     opening_schema_versions = Counter()
+    candidate_metric_schema_versions = Counter()
     for record in records:
         metrics = record["opening_quality_metrics"]
-        if not metrics:
-            continue
-        version = metrics.get("opening_quality_metrics_schema_version")
-        opening_schema_versions[
-            version if isinstance(version, str) and version else "unversioned"
-        ] += 1
+        if metrics:
+            version = metrics.get("opening_quality_metrics_schema_version")
+            opening_schema_versions[
+                version
+                if isinstance(version, str) and version
+                else "unversioned"
+            ] += 1
+        candidate_metrics = record["candidate_quality_metrics"]
+        if candidate_metrics:
+            version = candidate_metrics.get(
+                "candidate_quality_metrics_schema_version"
+            )
+            candidate_metric_schema_versions[
+                version
+                if isinstance(version, str) and version
+                else "unversioned"
+            ] += 1
     breakdown_analysis, malformed_breakdown_indexes = analyze_breakdowns(
         records, total_records
     )
@@ -1317,6 +1815,11 @@ def build_analysis_report(
             "Multiple opening quality Metric schema versions are present; "
             "compare version-specific records separately."
         )
+    if len(candidate_metric_schema_versions) > 1:
+        analysis_warnings.append(
+            "Multiple candidate quality Metric schema versions are present; "
+            "compare version-specific records separately."
+        )
 
     return {
         "analysis_version": ANALYSIS_VERSION,
@@ -1381,6 +1884,34 @@ def build_analysis_report(
         "opening_quality_by_schema_version": (
             analyze_opening_schema_versions(records)
         ),
+        "candidate_quality_metrics_analysis": (
+            analyze_candidate_quality_metrics(records)
+        ),
+        "candidate_quality_metrics_by_session": [
+            {
+                "source_file": document["source_file"],
+                "analysis": analyze_candidate_quality_metrics(
+                    document["records"]
+                ),
+            }
+            for document in documents
+            if document["session_analyzable"]
+        ],
+        "candidate_quality_metrics_session_variation": (
+            analyze_candidate_quality_session_variation(documents)
+        ),
+        "candidate_quality_metrics_by_model": (
+            analyze_candidate_quality_groups(documents, "model_id")
+        ),
+        "candidate_quality_metrics_by_prompt": (
+            analyze_candidate_quality_groups(documents, "prompt_id")
+        ),
+        "candidate_quality_metrics_by_schema_version": (
+            analyze_candidate_quality_schema_versions(records)
+        ),
+        "candidate_quality_metrics_correlations": (
+            analyze_candidate_quality_correlations(records)
+        ),
         "reproducibility_metadata": {
             "input_order": "sorted_path_then_saved_candidate_order",
             "output_group_order": "lexicographically_sorted",
@@ -1389,6 +1920,7 @@ def build_analysis_report(
             ),
             "saved_scores_recalculated": False,
             "opening_metrics_recalculated": False,
+            "candidate_quality_metrics_recalculated": False,
         },
         "analysis_warnings": analysis_warnings,
     }
@@ -1404,6 +1936,7 @@ def print_analysis_summary(report: dict[str, Any]) -> str:
     selection = report["selection_observation"]
     versions = report["score_version_distribution"]
     opening_quality = report["opening_quality_analysis"]
+    candidate_quality = report["candidate_quality_metrics_analysis"]
     raw_repairs = report["raw_repair_status_distribution"]
     raw_validations = report["raw_validation_status_distribution"]
 
@@ -1525,6 +2058,17 @@ def print_analysis_summary(report: dict[str, Any]) -> str:
             f"{display(opening_quality['collision_severity_statistics']['total_overlap_area']['p75'])}"
             " / "
             f"{display(opening_quality['collision_severity_statistics']['total_overlap_area']['p90'])}"
+        ),
+        "",
+        "Policy 3 foundation quality:",
+        (
+            "Candidates analyzed: "
+            f"{candidate_quality['candidates_with_candidate_quality_metrics']}"
+        ),
+        f"Constant Metrics: {display(candidate_quality['constant_metrics'])}",
+        (
+            "Zero-variance Metrics: "
+            f"{display(candidate_quality['zero_variance_metrics'])}"
         ),
         "",
         "Warnings:",
