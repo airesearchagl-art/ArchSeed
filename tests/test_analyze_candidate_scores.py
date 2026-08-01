@@ -7,6 +7,8 @@ from pathlib import Path
 import pytest
 
 from tools.analyze_candidate_scores import (
+    analyze_candidate_differentiation_metrics,
+    analyze_differentiation_session_variation,
     analyze_candidate_quality_metrics,
     analyze_opening_quality,
     analyze_score_distribution,
@@ -40,6 +42,7 @@ def candidate(
     opening_quality: dict | None = None,
     candidate_quality: dict | None = None,
     quality_metrics: dict | None = None,
+    differentiation_metrics: dict | None = None,
 ) -> dict:
     record = {
         "candidate_index": index,
@@ -69,6 +72,8 @@ def candidate(
         record["candidate_quality_metrics"] = candidate_quality
     if quality_metrics is not None:
         record["quality_metrics"] = quality_metrics
+    if differentiation_metrics is not None:
+        record["candidate_differentiation_metrics"] = differentiation_metrics
     return record
 
 
@@ -1345,6 +1350,161 @@ def test_possible_duplicates_are_reported_but_retained(tmp_path: Path) -> None:
 
 def test_unknown_repair_value_is_not_assumed_to_be_unrepaired() -> None:
     assert normalize_repair_status({"repair_status": "MAYBE"}) == "UNKNOWN"
+
+
+def differentiation_metrics(
+    *,
+    center_variance: object = 0.01,
+    gap_variance: object = 0.02,
+    width_cv: object = 0.1,
+    coverage_variance: object = 0.001,
+    overlap_pair_ratio: object = 0.0,
+    status: str = "COMPLETE",
+) -> dict:
+    return {
+        "candidate_differentiation_metrics_schema_version": "1.0",
+        "calculation_status": status,
+        "components": {
+            "position": {
+                "calculation_status": status,
+                "normalized_center_position_variance": center_variance,
+                "minimum_edge_clearance_ratio": 0.1,
+                "mean_edge_clearance_ratio": 0.2,
+                "edge_near_opening_count": 0,
+            },
+            "spacing": {
+                "calculation_status": status,
+                "adjacent_gap_mean_mm": 1000,
+                "adjacent_gap_variance_mm2": 100,
+                "normalized_gap_mean": 0.1,
+                "normalized_gap_variance": gap_variance,
+                "negative_gap_count": 0,
+            },
+            "dimensions": {
+                "calculation_status": status,
+                "width_coefficient_of_variation": width_cv,
+                "height_coefficient_of_variation": 0.0,
+                "area_coefficient_of_variation": width_cv,
+            },
+            "vertical_placement": {
+                "calculation_status": status,
+                "sill_ratio_variance": 0.0,
+                "vertical_center_ratio_variance": 0.0,
+                "top_overflow_count": 0,
+            },
+            "wall_coverage": {
+                "calculation_status": status,
+                "coverage_variance": coverage_variance,
+                "coverage_gini": 0.2,
+                "covered_wall_ratio": 0.5,
+            },
+            "collision_normalization": {
+                "calculation_status": status,
+                "overlap_area_to_total_opening_area_ratio": 0.0,
+                "overlap_pair_ratio": overlap_pair_ratio,
+                "duplicate_pair_ratio": 0.0,
+                "affected_opening_ratio": 0.0,
+            },
+        },
+        "missing_fields": {},
+        "warnings": [],
+    }
+
+
+def test_differentiation_analysis_reports_distribution_and_near_zero() -> None:
+    raw_records = [
+        candidate(1, 90, differentiation_metrics=differentiation_metrics()),
+        candidate(
+            2,
+            90,
+            differentiation_metrics=differentiation_metrics(
+                center_variance=0.02,
+                gap_variance=0.0200001,
+                width_cv=0.2,
+            ),
+        ),
+    ]
+    records = [
+        normalize_candidate_record(
+            item,
+            source_file="session.json",
+            selected_candidate_path=None,
+        )
+        for item in raw_records
+    ]
+    analysis = analyze_candidate_differentiation_metrics(records)
+    center = analysis["metric_statistics"]["normalized_center_position_variance"]
+    assert analysis["schema_version_distribution"] == {"1.0": 2}
+    assert analysis["calculation_status_distribution"] == {"COMPLETE": 2}
+    assert center["minimum"] == 0.01
+    assert center["maximum"] == 0.02
+    assert center["unique_value_count"] == 2
+    assert center["p25"] == pytest.approx(0.0125)
+    assert "normalized_gap_variance" in analysis["near_zero_variance_metrics"]
+
+
+def test_differentiation_analysis_handles_absent_null_and_malformed() -> None:
+    absent = candidate(1, 90)
+    null = candidate(2, 90)
+    null["candidate_differentiation_metrics"] = None
+    malformed = candidate(3, 90)
+    malformed["candidate_differentiation_metrics"] = "bad"
+    records = [
+        normalize_candidate_record(
+            item,
+            source_file="session.json",
+            selected_candidate_path=None,
+        )
+        for item in (absent, null, malformed)
+    ]
+    analysis = analyze_candidate_differentiation_metrics(records)
+    assert analysis["top_level_availability_distribution"] == {
+        "absent": 1,
+        "malformed": 1,
+        "null": 1,
+    }
+    assert analysis["calculation_status_distribution"] == {"UNAVAILABLE": 3}
+    assert analysis["malformed_record_count"] == 1
+
+
+def test_differentiation_session_variation_detects_candidate_difference() -> None:
+    records = [
+        normalize_candidate_record(
+            candidate(
+                1,
+                90,
+                differentiation_metrics=differentiation_metrics(center_variance=0.01),
+            ),
+            source_file="session.json",
+            selected_candidate_path=None,
+        ),
+        normalize_candidate_record(
+            candidate(
+                2,
+                90,
+                differentiation_metrics=differentiation_metrics(center_variance=0.03),
+            ),
+            source_file="session.json",
+            selected_candidate_path=None,
+        ),
+    ]
+    analysis = analyze_differentiation_session_variation(
+        [
+            {
+                "source_file": "session.json",
+                "model_id": "local-model",
+                "prompt_id": "p1",
+                "session_analyzable": True,
+                "records": records,
+            }
+        ]
+    )
+    assert analysis["comparable_session_count"] == 1
+    assert analysis["sessions_with_any_difference"] == 1
+    assert analysis["difference_session_rate"] == 1
+    assert analysis["sessions"][0]["unique_value_counts"][
+        "normalized_center_position_variance"
+    ] == 2
 
 
 def policy3_metrics(

@@ -185,6 +185,12 @@ def test_generate_candidates_writes_comparison_session_and_best_json(
         ]["footprint_perimeter_mm"]
         == pytest.approx(28_000.0)
     )
+    assert (
+        saved_session["candidates"][1]["candidate_differentiation_metrics"][
+            "candidate_differentiation_metrics_schema_version"
+        ]
+        == "1.0"
+    )
     assert saved_session["candidates"][0]["quality_score_status"] == "COMPLETE"
     assert saved_session["candidates"][0]["quality_score"] == 65
     assert saved_session["candidates"][1]["quality_score"] == 75
@@ -212,6 +218,24 @@ def test_generate_candidates_writes_comparison_session_and_best_json(
         summary["candidates"][1]["opening_quality_metrics"][
             "collision"
         ]["overlapping_pair_count"]
+        == 0
+    )
+    assert (
+        summary["candidates"][1]["candidate_differentiation_metrics"][
+            "calculation_status"
+        ]
+        == "COMPLETE"
+    )
+    assert (
+        "opening_positions"
+        not in summary["candidates"][1]["candidate_differentiation_metrics"][
+            "components"
+        ]["position"]
+    )
+    assert (
+        summary["candidates"][1]["candidate_differentiation_metrics"][
+            "warning_count"
+        ]
         == 0
     )
     assert summary["candidates"][1]["scoring_policy_version"] == "2.0"
@@ -310,6 +334,8 @@ def test_candidate_summary_contains_human_review_fields() -> None:
     assert "aspect_ratio:" in rendered
     assert "door_count: 1" in rendered
     assert "window_count: 2" in rendered
+    assert "differentiation_metrics_status:" in rendered
+    assert "normalized_center_position_variance:" in rendered
     assert "opening_to_wall_area_ratio: 0.08" in rendered
     assert "quality_metrics_status: COMPLETE" in rendered
     assert "quality_score: 100" in rendered

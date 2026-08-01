@@ -151,3 +151,16 @@ Ranking stays blocked. Score remains disconnected from Best Candidate selection.
 - normalize or exclude scale-dependent perimeter-to-area ratio
 - rerun session-level variance and design-only trials
 - define Policy 3 only after multiple sessions show meaningful differences
+
+The next production observation family is documented in the
+[Candidate Differentiation Metrics Report](candidate_differentiation_metrics_report.md).
+It adds opening position, spacing, dimension, vertical-placement, wall-coverage,
+and normalized collision observations without changing Score v2. Offline
+reanalysis found Metric differences in only two of 17 comparable saved sessions;
+Policy 3 therefore remains design-only pending further Metric and data review.
+
+After adding local LM Studio data, the combined dataset reached 34 sessions and
+102 candidates. Only two of 21 comparable sessions differed by the new Metric
+family, and the design-only proposals differed in one of 12 fully scored
+sessions. This reinforces the existing decision: adjust Metrics and revalidate
+before production Policy 3 work.

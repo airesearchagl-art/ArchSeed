@@ -13,7 +13,7 @@ from pathlib import Path
 from typing import Any, Callable, Iterable
 
 
-ANALYSIS_VERSION = "0.5"
+ANALYSIS_VERSION = "0.6"
 KNOWN_SCORE_STATUSES = ("COMPLETE", "PARTIAL", "NOT_CALCULATED")
 RAW_REPAIR_STATUSES = (
     "NOT_NEEDED",
@@ -71,6 +71,31 @@ POLICY3_METRIC_PATHS = {
         "level_reference_coverage_ratio",
     ),
 }
+DIFFERENTIATION_METRIC_PATHS = {
+    "normalized_center_position_variance": ("position", "normalized_center_position_variance"),
+    "minimum_edge_clearance_ratio": ("position", "minimum_edge_clearance_ratio"),
+    "mean_edge_clearance_ratio": ("position", "mean_edge_clearance_ratio"),
+    "edge_near_opening_count": ("position", "edge_near_opening_count"),
+    "adjacent_gap_mean_mm": ("spacing", "adjacent_gap_mean_mm"),
+    "adjacent_gap_variance_mm2": ("spacing", "adjacent_gap_variance_mm2"),
+    "normalized_gap_mean": ("spacing", "normalized_gap_mean"),
+    "normalized_gap_variance": ("spacing", "normalized_gap_variance"),
+    "negative_gap_count": ("spacing", "negative_gap_count"),
+    "width_coefficient_of_variation": ("dimensions", "width_coefficient_of_variation"),
+    "height_coefficient_of_variation": ("dimensions", "height_coefficient_of_variation"),
+    "area_coefficient_of_variation": ("dimensions", "area_coefficient_of_variation"),
+    "sill_ratio_variance": ("vertical_placement", "sill_ratio_variance"),
+    "vertical_center_ratio_variance": ("vertical_placement", "vertical_center_ratio_variance"),
+    "top_overflow_count": ("vertical_placement", "top_overflow_count"),
+    "coverage_variance": ("wall_coverage", "coverage_variance"),
+    "coverage_gini": ("wall_coverage", "coverage_gini"),
+    "covered_wall_ratio": ("wall_coverage", "covered_wall_ratio"),
+    "overlap_area_to_total_opening_area_ratio": ("collision_normalization", "overlap_area_to_total_opening_area_ratio"),
+    "overlap_pair_ratio": ("collision_normalization", "overlap_pair_ratio"),
+    "duplicate_pair_ratio": ("collision_normalization", "duplicate_pair_ratio"),
+    "affected_opening_ratio": ("collision_normalization", "affected_opening_ratio"),
+}
+NEAR_ZERO_VARIANCE_THRESHOLD = 1e-12
 LOCAL_PATH_PATTERN = re.compile(r"(?<!\w)(?:[A-Za-z]:[\\/]|/)[^\s\"']+")
 
 
@@ -204,6 +229,8 @@ def normalize_candidate_record(
             "opening_quality_metrics": {},
             "candidate_quality_metrics": {},
             "candidate_quality_metrics_availability": "malformed",
+            "candidate_differentiation_metrics": {},
+            "candidate_differentiation_metrics_availability": "malformed",
             "quality_metrics": {},
             "identity": None,
             "malformed": True,
@@ -272,6 +299,19 @@ def normalize_candidate_record(
         candidate_quality_metrics = {}
         candidate_quality_metrics_availability = "malformed"
         malformed = True
+    if "candidate_differentiation_metrics" not in candidate:
+        differentiation_metrics = {}
+        differentiation_metrics_availability = "absent"
+    elif candidate["candidate_differentiation_metrics"] is None:
+        differentiation_metrics = {}
+        differentiation_metrics_availability = "null"
+    elif isinstance(candidate["candidate_differentiation_metrics"], dict):
+        differentiation_metrics = candidate["candidate_differentiation_metrics"]
+        differentiation_metrics_availability = "available"
+    else:
+        differentiation_metrics = {}
+        differentiation_metrics_availability = "malformed"
+        malformed = True
     quality_metrics = candidate.get("quality_metrics", {})
     if not isinstance(quality_metrics, dict):
         quality_metrics = {}
@@ -295,6 +335,10 @@ def normalize_candidate_record(
         "candidate_quality_metrics": candidate_quality_metrics,
         "candidate_quality_metrics_availability": (
             candidate_quality_metrics_availability
+        ),
+        "candidate_differentiation_metrics": differentiation_metrics,
+        "candidate_differentiation_metrics_availability": (
+            differentiation_metrics_availability
         ),
         "quality_metrics": quality_metrics,
         "identity": identity,
@@ -1353,6 +1397,292 @@ def _pearson_correlation(pairs: list[tuple[float, float]]) -> float | None:
     return sum(x * y for x, y in zip(x_delta, y_delta)) / denominator
 
 
+def _differentiation_value(
+    record: dict[str, Any],
+    metric_name: str,
+) -> float | None:
+    metrics = record.get("candidate_differentiation_metrics")
+    if not isinstance(metrics, dict):
+        return None
+    components = metrics.get("components")
+    if not isinstance(components, dict):
+        return None
+    component_name, field_name = DIFFERENTIATION_METRIC_PATHS[metric_name]
+    component = components.get(component_name)
+    if not isinstance(component, dict):
+        return None
+    return _finite_number(component.get(field_name))
+
+
+def _differentiation_statistics(
+    values: list[float],
+    *,
+    absent_count: int,
+    null_count: int,
+) -> dict[str, Any]:
+    item = _metric_statistics(
+        values,
+        absent_count=absent_count,
+        null_count=null_count,
+    )
+    mean = item["mean"]
+    item.update(
+        {
+            "coefficient_of_variation": (
+                item["population_standard_deviation"] / mean
+                if mean is not None and mean != 0
+                else None
+            ),
+            "p25": _linear_percentile(values, 0.25),
+            "p75": _linear_percentile(values, 0.75),
+            "p90": _linear_percentile(values, 0.90),
+        }
+    )
+    return item
+
+
+def analyze_candidate_differentiation_metrics(
+    records: list[dict[str, Any]],
+) -> dict[str, Any]:
+    statuses: Counter[str] = Counter()
+    component_statuses = {
+        name: Counter() for name in (
+            "position",
+            "spacing",
+            "dimensions",
+            "vertical_placement",
+            "wall_coverage",
+            "collision_normalization",
+        )
+    }
+    availability: Counter[str] = Counter()
+    versions: Counter[str] = Counter()
+    warning_codes: Counter[str] = Counter()
+    missing_fields: Counter[str] = Counter()
+    values = {name: [] for name in DIFFERENTIATION_METRIC_PATHS}
+    absent_counts: Counter[str] = Counter()
+    null_counts: Counter[str] = Counter()
+    malformed_count = 0
+    for record in records:
+        state = record.get(
+            "candidate_differentiation_metrics_availability", "absent"
+        )
+        availability[state] += 1
+        metrics = record.get("candidate_differentiation_metrics")
+        if not isinstance(metrics, dict) or not metrics:
+            statuses["UNAVAILABLE"] += 1
+            malformed_count += int(state == "malformed")
+            for name in DIFFERENTIATION_METRIC_PATHS:
+                absent_counts[name] += 1
+            continue
+        status = metrics.get("calculation_status")
+        statuses[status if isinstance(status, str) else "UNKNOWN"] += 1
+        version = metrics.get("candidate_differentiation_metrics_schema_version")
+        versions[version if isinstance(version, str) and version else "unversioned"] += 1
+        components = metrics.get("components")
+        if not isinstance(components, dict):
+            components = {}
+            malformed_count += 1
+        for component_name, counts in component_statuses.items():
+            component = components.get(component_name)
+            component_status = (
+                component.get("calculation_status")
+                if isinstance(component, dict)
+                else "UNAVAILABLE"
+            )
+            counts[
+                component_status
+                if isinstance(component_status, str)
+                else "UNKNOWN"
+            ] += 1
+        warnings = metrics.get("warnings", [])
+        if not isinstance(warnings, list):
+            warnings = []
+            malformed_count += 1
+        for warning in warnings:
+            if isinstance(warning, dict) and isinstance(warning.get("code"), str):
+                warning_codes[warning["code"]] += 1
+            else:
+                malformed_count += 1
+        raw_missing = metrics.get("missing_fields", {})
+        if not isinstance(raw_missing, dict):
+            malformed_count += 1
+        else:
+            for component_name, paths in raw_missing.items():
+                if not isinstance(paths, list):
+                    malformed_count += 1
+                    continue
+                for path in paths:
+                    if isinstance(path, str):
+                        missing_fields[f"{component_name}:{path}"] += 1
+                    else:
+                        malformed_count += 1
+        for name, (component_name, field_name) in DIFFERENTIATION_METRIC_PATHS.items():
+            component = components.get(component_name)
+            if not isinstance(component, dict) or field_name not in component:
+                absent_counts[name] += 1
+                continue
+            raw_value = component[field_name]
+            if raw_value is None:
+                null_counts[name] += 1
+                continue
+            value = _finite_number(raw_value)
+            if value is None:
+                malformed_count += 1
+                continue
+            values[name].append(value)
+    metric_statistics = {
+        name: _differentiation_statistics(
+            metric_values,
+            absent_count=absent_counts[name],
+            null_count=null_counts[name],
+        )
+        for name, metric_values in values.items()
+    }
+    zero_variance = [
+        name
+        for name, item in metric_statistics.items()
+        if item["count"] and item["population_variance"] == 0
+    ]
+    near_zero_variance = [
+        name
+        for name, item in metric_statistics.items()
+        if item["count"]
+        and item["population_variance"] is not None
+        and 0 < item["population_variance"] <= NEAR_ZERO_VARIANCE_THRESHOLD
+    ]
+    return {
+        "total_candidate_records": len(records),
+        "candidates_with_differentiation_metrics": sum(
+            state == "available" for state in (
+                record.get("candidate_differentiation_metrics_availability")
+                for record in records
+            )
+        ),
+        "top_level_availability_distribution": dict(sorted(availability.items())),
+        "calculation_status_distribution": dict(sorted(statuses.items())),
+        "component_status_distributions": {
+            name: dict(sorted(counts.items()))
+            for name, counts in component_statuses.items()
+        },
+        "schema_version_distribution": dict(sorted(versions.items())),
+        "metric_statistics": metric_statistics,
+        "zero_variance_metrics": zero_variance,
+        "near_zero_variance_metrics": near_zero_variance,
+        "near_zero_variance_threshold": NEAR_ZERO_VARIANCE_THRESHOLD,
+        "warning_code_frequency": dict(sorted(warning_codes.items())),
+        "missing_field_frequency": dict(sorted(missing_fields.items())),
+        "malformed_record_count": malformed_count,
+    }
+
+
+def analyze_differentiation_session_variation(
+    documents: list[dict[str, Any]],
+) -> dict[str, Any]:
+    sessions = []
+    comparable = different = equal = 0
+    varying: Counter[str] = Counter()
+    comparable_by_metric: Counter[str] = Counter()
+    for document in documents:
+        if not document["session_analyzable"]:
+            continue
+        analysis = analyze_candidate_differentiation_metrics(document["records"])
+        stats = analysis["metric_statistics"]
+        unique = {name: item["unique_value_count"] for name, item in stats.items()}
+        counts = {name: item["count"] for name, item in stats.items()}
+        session_comparable = any(count >= 2 for count in counts.values())
+        session_different = any(value > 1 for value in unique.values())
+        comparable += int(session_comparable)
+        different += int(session_comparable and session_different)
+        equal += int(session_comparable and not session_different)
+        for name in DIFFERENTIATION_METRIC_PATHS:
+            comparable_by_metric[name] += int(counts[name] >= 2)
+            varying[name] += int(unique[name] > 1)
+        sessions.append(
+            {
+                "source_file": document["source_file"],
+                "model_id": document["model_id"],
+                "prompt_id": document["prompt_id"],
+                "candidate_count": len(document["records"]),
+                "comparable": session_comparable,
+                "has_any_metric_difference": session_different,
+                "unique_value_counts": unique,
+            }
+        )
+    return {
+        "session_count": len(sessions),
+        "comparable_session_count": comparable,
+        "sessions_with_any_difference": different,
+        "all_candidates_equal_session_count": equal,
+        "difference_session_rate": different / comparable if comparable else None,
+        "all_candidates_equal_session_rate": equal / comparable if comparable else None,
+        "sessions_with_metric_variation": {
+            name: varying[name] for name in DIFFERENTIATION_METRIC_PATHS
+        },
+        "difference_session_rate_by_metric": {
+            name: (
+                varying[name] / comparable_by_metric[name]
+                if comparable_by_metric[name]
+                else None
+            )
+            for name in DIFFERENTIATION_METRIC_PATHS
+        },
+        "sessions": sessions,
+    }
+
+
+def analyze_differentiation_groups(
+    documents: list[dict[str, Any]],
+    key: str,
+) -> dict[str, Any]:
+    groups: dict[str, list[dict[str, Any]]] = {}
+    for document in documents:
+        groups.setdefault(document[key], []).extend(document["records"])
+    return {
+        name: analyze_candidate_differentiation_metrics(records)
+        for name, records in sorted(groups.items())
+    }
+
+
+def analyze_differentiation_correlations(
+    records: list[dict[str, Any]],
+) -> dict[str, Any]:
+    definitions = {
+        "position_variance_vs_wall_concentration": (
+            lambda record: _differentiation_value(record, "normalized_center_position_variance"),
+            lambda record: _nested_finite(record, "opening_quality_metrics", "distribution", "maximum_wall_concentration_ratio"),
+        ),
+        "wall_coverage_variance_vs_count_gini": (
+            lambda record: _differentiation_value(record, "coverage_variance"),
+            lambda record: _nested_finite(record, "opening_quality_metrics", "distribution", "gini_coefficient"),
+        ),
+        "width_cv_vs_area_cv": (
+            lambda record: _differentiation_value(record, "width_coefficient_of_variation"),
+            lambda record: _differentiation_value(record, "area_coefficient_of_variation"),
+        ),
+        "collision_pair_ratio_vs_maximum_overlap": (
+            lambda record: _differentiation_value(record, "overlap_pair_ratio"),
+            lambda record: _nested_finite(record, "opening_quality_metrics", "collision", "maximum_overlap_ratio"),
+        ),
+    }
+    result = {}
+    for name, (left_getter, right_getter) in definitions.items():
+        pairs = []
+        for record in records:
+            left = left_getter(record)
+            right = right_getter(record)
+            if left is not None and right is not None:
+                pairs.append((left, right))
+        correlation = _pearson_correlation(pairs)
+        result[name] = {
+            "pair_count": len(pairs),
+            "pearson_correlation": correlation,
+            "status": "CALCULATED" if correlation is not None else "NOT_CALCULATED",
+            "purpose": "DIAGNOSTIC_ONLY",
+        }
+    return result
+
+
 def analyze_candidate_quality_correlations(
     records: list[dict[str, Any]],
 ) -> dict[str, Any]:
@@ -1725,6 +2055,7 @@ def build_analysis_report(
         prompt_distribution[document["prompt_id"]] += len(document["records"])
     opening_schema_versions = Counter()
     candidate_metric_schema_versions = Counter()
+    differentiation_schema_versions = Counter()
     for record in records:
         metrics = record["opening_quality_metrics"]
         if metrics:
@@ -1740,6 +2071,16 @@ def build_analysis_report(
                 "candidate_quality_metrics_schema_version"
             )
             candidate_metric_schema_versions[
+                version
+                if isinstance(version, str) and version
+                else "unversioned"
+            ] += 1
+        differentiation_metrics = record["candidate_differentiation_metrics"]
+        if differentiation_metrics:
+            version = differentiation_metrics.get(
+                "candidate_differentiation_metrics_schema_version"
+            )
+            differentiation_schema_versions[
                 version
                 if isinstance(version, str) and version
                 else "unversioned"
@@ -1819,6 +2160,11 @@ def build_analysis_report(
         analysis_warnings.append(
             "Multiple candidate quality Metric schema versions are present; "
             "compare version-specific records separately."
+        )
+    if len(differentiation_schema_versions) > 1:
+        analysis_warnings.append(
+            "Multiple candidate differentiation Metric schema versions are "
+            "present; compare version-specific records separately."
         )
 
     return {
@@ -1912,6 +2258,50 @@ def build_analysis_report(
         "candidate_quality_metrics_correlations": (
             analyze_candidate_quality_correlations(records)
         ),
+        "candidate_differentiation_metrics_analysis": (
+            analyze_candidate_differentiation_metrics(records)
+        ),
+        "candidate_differentiation_metrics_by_session": [
+            {
+                "source_file": document["source_file"],
+                "analysis": analyze_candidate_differentiation_metrics(
+                    document["records"]
+                ),
+            }
+            for document in documents
+            if document["session_analyzable"]
+        ],
+        "candidate_differentiation_metrics_session_variation": (
+            analyze_differentiation_session_variation(documents)
+        ),
+        "candidate_differentiation_metrics_by_model": (
+            analyze_differentiation_groups(documents, "model_id")
+        ),
+        "candidate_differentiation_metrics_by_prompt": (
+            analyze_differentiation_groups(documents, "prompt_id")
+        ),
+        "candidate_differentiation_metrics_by_schema_version": {
+            version: analyze_candidate_differentiation_metrics(
+                [
+                    record
+                    for record in records
+                    if (
+                        record.get("candidate_differentiation_metrics", {}).get(
+                            "candidate_differentiation_metrics_schema_version"
+                        )
+                        if record.get("candidate_differentiation_metrics")
+                        else "unavailable"
+                    )
+                    == version
+                ]
+            )
+            for version in sorted(
+                set(differentiation_schema_versions) | {"unavailable"}
+            )
+        },
+        "candidate_differentiation_metrics_correlations": (
+            analyze_differentiation_correlations(records)
+        ),
         "reproducibility_metadata": {
             "input_order": "sorted_path_then_saved_candidate_order",
             "output_group_order": "lexicographically_sorted",
@@ -1921,6 +2311,7 @@ def build_analysis_report(
             "saved_scores_recalculated": False,
             "opening_metrics_recalculated": False,
             "candidate_quality_metrics_recalculated": False,
+            "candidate_differentiation_metrics_recalculated": False,
         },
         "analysis_warnings": analysis_warnings,
     }
@@ -1937,6 +2328,10 @@ def print_analysis_summary(report: dict[str, Any]) -> str:
     versions = report["score_version_distribution"]
     opening_quality = report["opening_quality_analysis"]
     candidate_quality = report["candidate_quality_metrics_analysis"]
+    differentiation = report["candidate_differentiation_metrics_analysis"]
+    differentiation_sessions = report[
+        "candidate_differentiation_metrics_session_variation"
+    ]
     raw_repairs = report["raw_repair_status_distribution"]
     raw_validations = report["raw_validation_status_distribution"]
 
@@ -2069,6 +2464,29 @@ def print_analysis_summary(report: dict[str, Any]) -> str:
         (
             "Zero-variance Metrics: "
             f"{display(candidate_quality['zero_variance_metrics'])}"
+        ),
+        "",
+        "Candidate differentiation quality:",
+        (
+            "Candidates analyzed: "
+            f"{differentiation['candidates_with_differentiation_metrics']}"
+        ),
+        (
+            "Comparable sessions: "
+            f"{differentiation_sessions['comparable_session_count']}"
+        ),
+        (
+            "Sessions with differences: "
+            f"{differentiation_sessions['sessions_with_any_difference']}"
+        ),
+        (
+            "Difference session rate: "
+            f"{display(differentiation_sessions['difference_session_rate'])}"
+        ),
+        f"Zero-variance Metrics: {display(differentiation['zero_variance_metrics'])}",
+        (
+            "Near-zero-variance Metrics: "
+            f"{display(differentiation['near_zero_variance_metrics'])}"
         ),
         "",
         "Warnings:",

@@ -361,3 +361,9 @@ The additional-Metric prototype found prompt-level variation but no
 within-session variation in the saved nine-candidate dataset. Policy 3.0 must
 therefore wait for production collision/distribution observations and another
 multi-model distribution review.
+
+The later
+[Candidate Differentiation Metrics Report](candidate_differentiation_metrics_report.md)
+records production observations and design-only Policy 3 trials. Those trials
+do not change this document's Score v2/v2.1 boundary: weights, soft ranges,
+repair responsibility, and production Score metadata remain unchanged.

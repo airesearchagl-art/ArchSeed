@@ -8,6 +8,9 @@ from typing import Any
 from uuid import uuid4
 
 try:
+    from tools.candidate_differentiation_metrics import (
+        calculate_candidate_differentiation_metrics,
+    )
     from tools.candidate_opening_quality import (
         calculate_opening_quality_metrics,
     )
@@ -35,6 +38,9 @@ try:
         validate_llm_config,
     )
 except ModuleNotFoundError:
+    from candidate_differentiation_metrics import (
+        calculate_candidate_differentiation_metrics,
+    )
     from candidate_opening_quality import calculate_opening_quality_metrics
     from candidate_policy3_metrics import calculate_policy3_foundation_metrics
     from candidate_quality import calculate_candidate_quality
@@ -199,6 +205,12 @@ def _add_quality_metrics(record: dict[str, Any], candidate_path: Path) -> None:
             validation_status=final_status,
         )
     )
+    record["candidate_differentiation_metrics"] = (
+        calculate_candidate_differentiation_metrics(
+            candidate_json,
+            validation_status=final_status,
+        )
+    )
 
 
 def _add_quality_score(record: dict[str, Any]) -> None:
@@ -330,6 +342,75 @@ def generate_candidates(
     return session
 
 
+def summarize_candidate_differentiation_metrics(metrics: Any) -> dict[str, Any]:
+    if not isinstance(metrics, dict):
+        return {}
+    components = metrics.get("components")
+    if not isinstance(components, dict):
+        components = {}
+
+    def component(name: str) -> dict[str, Any]:
+        value = components.get(name)
+        return value if isinstance(value, dict) else {}
+
+    position = component("position")
+    spacing = component("spacing")
+    dimensions = component("dimensions")
+    coverage = component("wall_coverage")
+    collision = component("collision_normalization")
+    vertical = component("vertical_placement")
+    warnings = metrics.get("warnings")
+    return {
+        "candidate_differentiation_metrics_schema_version": metrics.get(
+            "candidate_differentiation_metrics_schema_version"
+        ),
+        "calculation_status": metrics.get("calculation_status"),
+        "components": {
+            "position": {
+                "calculation_status": position.get("calculation_status"),
+                "normalized_center_position_variance": position.get(
+                    "normalized_center_position_variance"
+                ),
+            },
+            "spacing": {
+                "calculation_status": spacing.get("calculation_status"),
+                "normalized_gap_mean": spacing.get("normalized_gap_mean"),
+                "normalized_gap_variance": spacing.get(
+                    "normalized_gap_variance"
+                ),
+            },
+            "dimensions": {
+                "calculation_status": dimensions.get("calculation_status"),
+                "width_coefficient_of_variation": dimensions.get(
+                    "width_coefficient_of_variation"
+                ),
+                "height_coefficient_of_variation": dimensions.get(
+                    "height_coefficient_of_variation"
+                ),
+            },
+            "vertical_placement": {
+                "calculation_status": vertical.get("calculation_status"),
+            },
+            "wall_coverage": {
+                "calculation_status": coverage.get("calculation_status"),
+                "coverage_variance": coverage.get("coverage_variance"),
+            },
+            "collision_normalization": {
+                "calculation_status": collision.get("calculation_status"),
+                "overlap_area_to_total_opening_area_ratio": collision.get(
+                    "overlap_area_to_total_opening_area_ratio"
+                ),
+                "overlap_pair_ratio": collision.get("overlap_pair_ratio"),
+                "duplicate_pair_ratio": collision.get("duplicate_pair_ratio"),
+                "affected_opening_ratio": collision.get(
+                    "affected_opening_ratio"
+                ),
+            },
+        },
+        "warning_count": len(warnings) if isinstance(warnings, list) else 0,
+    }
+
+
 def build_candidate_summary(session: dict[str, Any]) -> dict[str, Any]:
     selected_candidate = session.get("selected_candidate")
     candidates = []
@@ -357,6 +438,11 @@ def build_candidate_summary(session: dict[str, Any]) -> dict[str, Any]:
                 ),
                 "candidate_quality_metrics": candidate.get(
                     "candidate_quality_metrics", {}
+                ),
+                "candidate_differentiation_metrics": (
+                    summarize_candidate_differentiation_metrics(
+                        candidate.get("candidate_differentiation_metrics")
+                    )
                 ),
                 "quality_score": candidate.get("quality_score"),
                 "quality_score_raw": candidate.get("quality_score_raw"),
@@ -416,6 +502,8 @@ def format_candidate_summary(summary: dict[str, Any]) -> str:
         metrics = candidate.get("quality_metrics", {})
         opening_metrics = candidate.get("opening_quality_metrics", {})
         policy3_metrics = candidate.get("candidate_quality_metrics", {})
+        differentiation = candidate.get("candidate_differentiation_metrics", {})
+        differentiation_components = differentiation.get("components", {})
         footprint_metrics = policy3_metrics.get("footprint", {})
         assignment_metrics = policy3_metrics.get("opening_assignment", {})
         distribution = opening_metrics.get("distribution", {})
@@ -461,6 +549,22 @@ def format_candidate_summary(summary: dict[str, Any]) -> str:
                 (
                     "  wall_assignment_coverage_ratio: "
                     f"{assignment_metrics.get('wall_assignment_coverage_ratio')}"
+                ),
+                (
+                    "  differentiation_metrics_status: "
+                    f"{differentiation.get('calculation_status')}"
+                ),
+                (
+                    "  normalized_center_position_variance: "
+                    f"{differentiation_components.get('position', {}).get('normalized_center_position_variance')}"
+                ),
+                (
+                    "  normalized_gap_variance: "
+                    f"{differentiation_components.get('spacing', {}).get('normalized_gap_variance')}"
+                ),
+                (
+                    "  width_coefficient_of_variation: "
+                    f"{differentiation_components.get('dimensions', {}).get('width_coefficient_of_variation')}"
                 ),
                 (
                     "  maximum_wall_concentration_ratio: "

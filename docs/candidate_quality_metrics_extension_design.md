@@ -404,6 +404,13 @@ data. Reconsider Policy 3.0 only if meaningful within-session variance is
 demonstrated. Score, Best Candidate selection, and Ranking remain disconnected
 during this validation phase.
 
+The subsequent production differentiation family is described in the
+[Candidate Differentiation Metrics Report](candidate_differentiation_metrics_report.md).
+It owns normalized opening position, spacing, dimensions, vertical placement,
+wall-width coverage, and collision normalization under a separate schema `1.0`.
+Candidate Quality Metrics schema `2.0` and Opening Metrics schema `1.0` retain
+their existing responsibilities and versions.
+
 ## Open Decisions
 
 - whether production tolerance `0.000001 mm` remains appropriate after
