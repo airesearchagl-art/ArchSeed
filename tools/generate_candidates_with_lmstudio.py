@@ -8,6 +8,7 @@ from typing import Any
 from uuid import uuid4
 
 try:
+    from tools.candidate_fingerprint import calculate_candidate_fingerprints
     from tools.candidate_differentiation_metrics import (
         calculate_candidate_differentiation_metrics,
     )
@@ -38,6 +39,7 @@ try:
         validate_llm_config,
     )
 except ModuleNotFoundError:
+    from candidate_fingerprint import calculate_candidate_fingerprints
     from candidate_differentiation_metrics import (
         calculate_candidate_differentiation_metrics,
     )
@@ -70,6 +72,16 @@ MIN_CANDIDATE_COUNT = 1
 MAX_CANDIDATE_COUNT = 5
 DEFAULT_OUTPUT_ROOT = Path("generated") / "candidates"
 DEFAULT_SESSION_ROOT = Path("draft_sessions")
+GENERATION_METADATA_SCHEMA_VERSION = "1.0"
+SEED_STRATEGIES = ("server-default", "fixed", "increment", "explicit-list")
+VARIATION_STRATEGIES = ("identical", "candidate-index", "variation-axis")
+VARIATION_AXES = (
+    "balanced distribution across available exterior walls",
+    "asymmetric opening placement",
+    "varied opening widths and heights",
+    "varied spacing between openings",
+    "alternate wall allocation while preserving the requested opening types",
+)
 
 
 class CandidateGenerationError(RuntimeError):
@@ -94,6 +106,59 @@ def candidate_count(value: str) -> int:
             f"{MAX_CANDIDATE_COUNT}"
         )
     return count
+
+
+def parse_seed_list(value: str) -> list[int]:
+    try:
+        seeds = [int(item.strip()) for item in value.split(",") if item.strip()]
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError("seed list must contain integers") from exc
+    if not seeds:
+        raise argparse.ArgumentTypeError("seed list must not be empty")
+    return seeds
+
+
+def candidate_seed(
+    index: int,
+    *,
+    strategy: str,
+    base_seed: int | None,
+    seed_list: list[int] | None,
+) -> int | None:
+    if strategy == "server-default":
+        return None
+    if strategy == "fixed":
+        if base_seed is None:
+            raise CandidateGenerationError("fixed seed strategy requires --seed.")
+        return base_seed
+    if strategy == "increment":
+        if base_seed is None:
+            raise CandidateGenerationError("increment seed strategy requires --seed.")
+        return base_seed + index - 1
+    if strategy == "explicit-list":
+        if not seed_list or index > len(seed_list):
+            raise CandidateGenerationError(
+                "explicit-list seed strategy requires one --seed-list value per candidate."
+            )
+        return seed_list[index - 1]
+    raise CandidateGenerationError(f"unsupported seed strategy: {strategy}")
+
+
+def candidate_prompt_suffix(index: int, count: int, strategy: str) -> str | None:
+    if strategy == "identical":
+        return None
+    if strategy == "candidate-index":
+        return (
+            f"Generate candidate {index} of {count}. Produce a distinct valid "
+            "geometry arrangement while preserving the user's requested building intent."
+        )
+    if strategy == "variation-axis":
+        axis = VARIATION_AXES[(index - 1) % len(VARIATION_AXES)]
+        return (
+            f"Generate candidate {index} of {count}. Emphasize {axis}. Preserve "
+            "the user's requested building intent and return valid ArchSeed JSON."
+        )
+    raise CandidateGenerationError(f"unsupported variation strategy: {strategy}")
 
 
 def make_run_id() -> str:
@@ -211,6 +276,10 @@ def _add_quality_metrics(record: dict[str, Any], candidate_path: Path) -> None:
             validation_status=final_status,
         )
     )
+    record["candidate_fingerprints"] = calculate_candidate_fingerprints(
+        candidate_json,
+        validation_status=final_status,
+    )
 
 
 def _add_quality_score(record: dict[str, Any]) -> None:
@@ -237,6 +306,12 @@ def generate_candidates(
     model_override: str | None = None,
     prompt_id: str | None = None,
     run_id: str | None = None,
+    temperature: float | None = None,
+    top_p: float | None = None,
+    seed: int | None = None,
+    seed_strategy: str = "server-default",
+    seed_list: list[int] | None = None,
+    candidate_variation_strategy: str = "identical",
 ) -> dict[str, Any]:
     if not MIN_CANDIDATE_COUNT <= count <= MAX_CANDIDATE_COUNT:
         raise CandidateGenerationError(
@@ -246,6 +321,20 @@ def generate_candidates(
     if not 0 <= repair_attempts <= MAX_REPAIR_ATTEMPTS:
         raise CandidateGenerationError(
             f"repair_attempts must be between 0 and {MAX_REPAIR_ATTEMPTS}."
+        )
+    if seed_strategy not in SEED_STRATEGIES:
+        raise CandidateGenerationError(f"unsupported seed strategy: {seed_strategy}")
+    if candidate_variation_strategy not in VARIATION_STRATEGIES:
+        raise CandidateGenerationError(
+            f"unsupported variation strategy: {candidate_variation_strategy}"
+        )
+    if temperature is not None and not 0 <= temperature <= 2:
+        raise CandidateGenerationError("temperature must be from 0 to 2.")
+    if top_p is not None and not 0 < top_p <= 1:
+        raise CandidateGenerationError("top_p must be greater than 0 and at most 1.")
+    if seed_strategy == "explicit-list" and len(seed_list or []) != count:
+        raise CandidateGenerationError(
+            "explicit-list seed strategy requires exactly one seed per candidate."
         )
 
     validated_config = validate_llm_config(load_json(config_path))
@@ -260,6 +349,17 @@ def generate_candidates(
         candidate_path = run_directory / f"candidate_{index:02d}.v0.1.json"
         temporary_session_path = run_directory / f".candidate_{index:02d}.session.json"
         generation_error: Exception | None = None
+        active_seed = candidate_seed(
+            index,
+            strategy=seed_strategy,
+            base_seed=seed,
+            seed_list=seed_list,
+        )
+        prompt_suffix = candidate_prompt_suffix(
+            index,
+            count,
+            candidate_variation_strategy,
+        )
         try:
             generate_with_lmstudio(
                 description,
@@ -269,6 +369,10 @@ def generate_candidates(
                 timeout=timeout,
                 model_override=model_override,
                 repair_attempts=repair_attempts,
+                temperature_override=temperature,
+                top_p=top_p,
+                seed=active_seed,
+                prompt_suffix=prompt_suffix,
             )
         except (
             OSError,
@@ -292,6 +396,9 @@ def generate_candidates(
                 "final_validation_status": "INVALID",
             }
         candidate_record = _candidate_record(index, candidate_path, candidate_session)
+        candidate_record["generation_request_metadata"] = candidate_session.get(
+            "generation_request_metadata", {}
+        )
         _add_quality_metrics(candidate_record, candidate_path)
         _add_quality_score(candidate_record)
         candidates.append(candidate_record)
@@ -307,6 +414,35 @@ def generate_candidates(
         selected_candidate_path = selected["json_path"]
         import_command = build_import_command(best_candidate_path)
 
+    generation_metadata = {
+        "generation_metadata_schema_version": GENERATION_METADATA_SCHEMA_VERSION,
+        "endpoint_scope": "lmstudio_local_only",
+        "candidate_count": count,
+        "repair_attempts": repair_attempts,
+        "temperature": (
+            temperature if temperature is not None else validated_config.get("temperature")
+        ),
+        "temperature_source": "cli_override" if temperature is not None else "config",
+        "top_p": top_p,
+        "top_p_source": "cli_override" if top_p is not None else "server_default",
+        "seed_strategy": seed_strategy,
+        "base_seed": seed,
+        "explicit_seed_count": len(seed_list or []),
+        "seed_formula": (
+            "candidate_seed = base_seed + candidate_index - 1"
+            if seed_strategy == "increment"
+            else None
+        ),
+        "candidate_variation_strategy": candidate_variation_strategy,
+        "max_output_tokens": validated_config.get("max_output_tokens"),
+        "max_output_tokens_source": "config",
+        "response_format": None,
+        "top_k": None,
+        "min_p": None,
+        "repeat_penalty": None,
+        "stop": None,
+        "unsent_parameter_source": "server_default",
+    }
     session = {
         "user_prompt": description,
         "prompt_id": prompt_id,
@@ -317,6 +453,7 @@ def generate_candidates(
             "temperature": validated_config.get("temperature"),
             "max_output_tokens": validated_config.get("max_output_tokens"),
         },
+        "generation_metadata": generation_metadata,
         "generator_mode": "lmstudio_local_multiple_candidates",
         "candidate_count": count,
         "candidates": candidates,
@@ -444,6 +581,12 @@ def build_candidate_summary(session: dict[str, Any]) -> dict[str, Any]:
                         candidate.get("candidate_differentiation_metrics")
                     )
                 ),
+                "candidate_fingerprints": candidate.get(
+                    "candidate_fingerprints", {}
+                ),
+                "generation_request_metadata": candidate.get(
+                    "generation_request_metadata", {}
+                ),
                 "quality_score": candidate.get("quality_score"),
                 "quality_score_raw": candidate.get("quality_score_raw"),
                 "quality_score_status": candidate.get(
@@ -479,6 +622,7 @@ def build_candidate_summary(session: dict[str, Any]) -> dict[str, Any]:
         "prompt_id": session.get("prompt_id"),
         "model_id": session.get("model_id"),
         "generation_settings": session.get("generation_settings", {}),
+        "generation_metadata": session.get("generation_metadata", {}),
         "candidate_count": session.get("candidate_count", len(candidates)),
         "candidates": candidates,
         "selected_candidate": selected_candidate,
@@ -503,6 +647,7 @@ def format_candidate_summary(summary: dict[str, Any]) -> str:
         opening_metrics = candidate.get("opening_quality_metrics", {})
         policy3_metrics = candidate.get("candidate_quality_metrics", {})
         differentiation = candidate.get("candidate_differentiation_metrics", {})
+        fingerprints = candidate.get("candidate_fingerprints", {})
         differentiation_components = differentiation.get("components", {})
         footprint_metrics = policy3_metrics.get("footprint", {})
         assignment_metrics = policy3_metrics.get("opening_assignment", {})
@@ -600,6 +745,18 @@ def format_candidate_summary(summary: dict[str, Any]) -> str:
                     f"{candidate.get('quality_score_version') or 'unversioned'}"
                 ),
                 (
+                    "  raw_fingerprint: "
+                    f"{fingerprints.get('raw_fingerprint')}"
+                ),
+                (
+                    "  structural_fingerprint: "
+                    f"{fingerprints.get('structural_fingerprint')}"
+                ),
+                (
+                    "  coarse_fingerprint: "
+                    f"{fingerprints.get('coarse_fingerprint')}"
+                ),
+                (
                     "  scoring_policy: "
                     f"{candidate.get('scoring_policy_id') or 'unversioned'}"
                     f"@{candidate.get('scoring_policy_version') or 'unversioned'}"
@@ -671,6 +828,38 @@ def build_parser() -> argparse.ArgumentParser:
         help="Optional anonymous prompt identifier stored in session metadata.",
     )
     parser.add_argument(
+        "--temperature",
+        type=float,
+        help="Initial generation temperature override (0-2; default: config value).",
+    )
+    parser.add_argument(
+        "--top-p",
+        type=float,
+        help="Initial generation top_p override (greater than 0 through 1).",
+    )
+    parser.add_argument(
+        "--seed",
+        type=int,
+        help="Base seed used by fixed or increment seed strategies.",
+    )
+    parser.add_argument(
+        "--seed-strategy",
+        choices=SEED_STRATEGIES,
+        default="server-default",
+        help="Seed strategy (default: server-default, which sends no seed).",
+    )
+    parser.add_argument(
+        "--seed-list",
+        type=parse_seed_list,
+        help="Comma-separated integer seeds for explicit-list strategy.",
+    )
+    parser.add_argument(
+        "--candidate-variation-strategy",
+        choices=VARIATION_STRATEGIES,
+        default="identical",
+        help="Prompt variation strategy (default: identical).",
+    )
+    parser.add_argument(
         "--timeout",
         type=float,
         default=DEFAULT_TIMEOUT_SECONDS,
@@ -706,6 +895,12 @@ def main(argv: list[str] | None = None) -> int:
             timeout=args.timeout,
             model_override=args.model,
             prompt_id=args.prompt_id,
+            temperature=args.temperature,
+            top_p=args.top_p,
+            seed=args.seed,
+            seed_strategy=args.seed_strategy,
+            seed_list=args.seed_list,
+            candidate_variation_strategy=args.candidate_variation_strategy,
         )
         summary = build_candidate_summary(session)
         if args.summary_json is not None:

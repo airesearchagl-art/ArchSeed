@@ -128,15 +128,33 @@ prove candidate discrimination inside a session.
 
 ## Policy 3 Design-Only Trials
 
-Three proposals are evaluated offline with
+All proposals remain offline-only with
 `proposed_policy_version: 3.0-draft`, `design_only: true`,
-`not_for_selection: true`, and `not_for_ranking: true`:
+`not_for_selection: true`, and `not_for_ranking: true`.
+
+### Current Reduced Proposals
+
+The current design-only trial definitions are:
+
+1. Gate + Position / Spacing / Dimensions
+2. Gate + Position / Spacing / Dimensions + Collision Diagnostic
+3. Gate + Minimal Position / Spacing
+
+The reduced proposals remove fixed assignment-completeness gates and the
+potentially redundant wall-coverage component from trial Score inputs. The
+third proposal intentionally limits the trial to two candidate-varying fields.
+This is a design-only comparison change; production Score v2 is unchanged.
+
+### Previous Trial Evidence
+
+The previously reported trial used these superseded proposal definitions:
 
 1. Gate + Spatial Geometry
 2. Gate + Spatial Geometry + Collision Diagnostic
 3. Gate + Data Integrity + Spatial Geometry
 
-The existing-data trial scored 24 candidates in eight comparable sessions.
+That previous existing-data trial scored 24 candidates in eight comparable
+sessions.
 All proposals removed 100-point concentration but retained a 100% top-score tie
 rate and an 87.5% all-candidates-equal session rate. Only one of eight sessions
 showed a proposed-score difference. Selected/highest agreement was 87.5%.
@@ -153,9 +171,10 @@ No successful repair occurred. Generated candidate, summary, session, and
 analysis JSON stayed under ignored paths and were not committed.
 
 All four comparable new sessions contained identical Metrics among their three
-candidates. Their differentiation-session rate was `0 / 4`; all three Policy 3
-proposals had a 100% top-score tie rate and a 100% all-candidates-equal rate. The
-result demonstrates repeatable calculation, but not candidate discrimination.
+candidates. Their differentiation-session rate was `0 / 4`; the previous three
+Policy 3 proposals had a 100% top-score tie rate and a 100%
+all-candidates-equal rate. The result demonstrates repeatable calculation, but
+not candidate discrimination.
 The unavailable second-model run is an execution limitation, not a generalized
 model-quality result.
 
@@ -184,7 +203,7 @@ Gemma candidates and 30 of 42 Ministral candidates were `COMPLETE`; the 27 Qwen
 candidates in the saved data were `NOT_CALCULATED`; 30 legacy unreported-model
 candidates were `COMPLETE`. These partitions describe this local sample only.
 
-On the combined data, all three Policy 3 proposals scored 36 candidates across
+On the combined data, the previous three Policy 3 proposals scored 36 candidates across
 12 comparable sessions. Each produced 12 unique trial values and zero
 100-point concentration, but every session retained a top-score tie. Eleven of
 12 sessions had all candidates equal, so the difference-session rate was only

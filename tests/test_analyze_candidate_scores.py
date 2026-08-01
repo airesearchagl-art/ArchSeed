@@ -8,6 +8,7 @@ import pytest
 
 from tools.analyze_candidate_scores import (
     analyze_candidate_differentiation_metrics,
+    analyze_candidate_fingerprint_diversity,
     analyze_differentiation_session_variation,
     analyze_candidate_quality_metrics,
     analyze_opening_quality,
@@ -43,6 +44,7 @@ def candidate(
     candidate_quality: dict | None = None,
     quality_metrics: dict | None = None,
     differentiation_metrics: dict | None = None,
+    fingerprints: dict | None = None,
 ) -> dict:
     record = {
         "candidate_index": index,
@@ -74,7 +76,20 @@ def candidate(
         record["quality_metrics"] = quality_metrics
     if differentiation_metrics is not None:
         record["candidate_differentiation_metrics"] = differentiation_metrics
+    if fingerprints is not None:
+        record["candidate_fingerprints"] = fingerprints
     return record
+
+
+def fingerprints(raw: str, structural: str, coarse: str) -> dict:
+    return {
+        "candidate_fingerprint_schema_version": "1.0",
+        "calculation_status": "COMPLETE",
+        "raw_fingerprint": raw,
+        "structural_fingerprint": structural,
+        "coarse_fingerprint": coarse,
+        "warnings": [],
+    }
 
 
 def write_document(
@@ -178,6 +193,68 @@ def test_combines_multiple_mixed_input_files(tmp_path: Path) -> None:
     )
     assert report["inputs"]["total_input_files"] == 2
     assert report["candidates"]["total"] == 2
+
+
+def test_fingerprint_diversity_counts_exact_structural_and_coarse_pairs() -> None:
+    documents = [
+        {
+            "source_file": "session.json",
+            "session_analyzable": True,
+            "model_id": "model-a",
+            "prompt_id": "prompt-a",
+            "generation_metadata": {
+                "temperature": 0,
+                "seed_strategy": "fixed",
+                "candidate_variation_strategy": "identical",
+            },
+            "records": [
+                normalize_candidate_record(
+                    candidate(1, 80, fingerprints=fingerprints("r1", "s1", "c1")),
+                    source_file="session.json",
+                    selected_candidate_path=None,
+                ),
+                normalize_candidate_record(
+                    candidate(2, 80, fingerprints=fingerprints("r1", "s1", "c1")),
+                    source_file="session.json",
+                    selected_candidate_path=None,
+                ),
+                normalize_candidate_record(
+                    candidate(3, 80, fingerprints=fingerprints("r3", "s3", "c1")),
+                    source_file="session.json",
+                    selected_candidate_path=None,
+                ),
+            ],
+        }
+    ]
+    analysis = analyze_candidate_fingerprint_diversity(documents)
+    session = analysis["sessions"][0]["analysis"]
+    assert session["pair_count"] == 3
+    assert session["fingerprint_comparable_pair_count"] == 3
+    assert session["unique_raw_fingerprint_count"] == 2
+    assert session["unique_structural_fingerprint_count"] == 2
+    assert session["unique_coarse_fingerprint_count"] == 1
+    assert session["identical_raw_pair_count"] == 1
+    assert session["identical_raw_pair_rate_among_comparable"] == 1 / 3
+    assert session["identical_coarse_pair_count"] == 3
+
+
+def test_analysis_report_preserves_fingerprint_diversity(tmp_path: Path) -> None:
+    path = tmp_path / "session.json"
+    write_document(
+        path,
+        [
+            candidate(1, 90, fingerprints=fingerprints("a", "x", "z")),
+            candidate(2, 90, fingerprints=fingerprints("b", "y", "z")),
+        ],
+        session=True,
+        model_id="model-a",
+        prompt_id="prompt-a",
+    )
+    report = build_analysis_report([path], cwd=tmp_path)
+    assert report["analysis_version"] == "0.7"
+    session = report["candidate_fingerprint_diversity"]["sessions"][0]["analysis"]
+    assert session["raw_diversity_rate"] == 1.0
+    assert session["coarse_diversity_rate"] == 0.0
 
 
 def test_status_validation_and_repair_distributions(tmp_path: Path) -> None:

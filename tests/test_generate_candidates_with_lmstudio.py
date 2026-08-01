@@ -10,6 +10,8 @@ import tools.generate_candidates_with_lmstudio as candidates_module
 from tools.generate_candidates_with_lmstudio import (
     CandidateGenerationError,
     build_candidate_summary,
+    candidate_prompt_suffix,
+    candidate_seed,
     candidate_count,
     format_candidate_summary,
     generate_candidates,
@@ -68,6 +70,19 @@ def test_candidate_count_rejects_unsupported_values(value: str) -> None:
         candidate_count(value)
 
 
+def test_seed_strategies_are_deterministic() -> None:
+    assert candidate_seed(2, strategy="server-default", base_seed=None, seed_list=None) is None
+    assert candidate_seed(2, strategy="fixed", base_seed=40, seed_list=None) == 40
+    assert candidate_seed(2, strategy="increment", base_seed=40, seed_list=None) == 41
+    assert candidate_seed(2, strategy="explicit-list", base_seed=None, seed_list=[7, 9]) == 9
+
+
+def test_prompt_variation_strategies_preserve_identical_default() -> None:
+    assert candidate_prompt_suffix(1, 3, "identical") is None
+    assert "candidate 2 of 3" in candidate_prompt_suffix(2, 3, "candidate-index").lower()
+    assert candidate_prompt_suffix(1, 3, "variation-axis") != candidate_prompt_suffix(2, 3, "variation-axis")
+
+
 def test_best_candidate_requires_valid_status() -> None:
     selected, reason = select_best_candidate(
         [candidate(1, final_status="INVALID"), candidate(2, final_status="INVALID")]
@@ -111,6 +126,10 @@ def test_generate_candidates_writes_comparison_session_and_best_json(
         timeout: float,
         model_override: str | None,
         repair_attempts: int,
+        temperature_override: float | None,
+        top_p: float | None,
+        seed: int | None,
+        prompt_suffix: str | None,
     ) -> dict:
         del description, config_path, timeout, model_override, repair_attempts
         index = int(output_json.stem.split("_")[1].split(".")[0])
@@ -123,6 +142,12 @@ def test_generate_candidates_writes_comparison_session_and_best_json(
             "repair_status": repair_status,
             "repair_messages": ["repaired"] if index == 1 else [],
             "final_validation_status": "VALID",
+            "generation_request_metadata": {
+                "temperature": temperature_override,
+                "top_p": top_p,
+                "seed": seed,
+                "prompt_suffix_applied": bool(prompt_suffix),
+            },
         }
         candidates_module.write_json(output_session, session)
         return session
@@ -194,6 +219,12 @@ def test_generate_candidates_writes_comparison_session_and_best_json(
     assert saved_session["candidates"][0]["quality_score_status"] == "COMPLETE"
     assert saved_session["candidates"][0]["quality_score"] == 65
     assert saved_session["candidates"][1]["quality_score"] == 75
+    assert (
+        saved_session["candidates"][1]["candidate_fingerprints"][
+            "calculation_status"
+        ]
+        == "COMPLETE"
+    )
     assert saved_session["candidates"][1]["quality_score_version"] == "2.0"
     assert (
         saved_session["candidates"][1]["scoring_policy_id"]
@@ -241,6 +272,7 @@ def test_generate_candidates_writes_comparison_session_and_best_json(
     assert summary["candidates"][1]["scoring_policy_version"] == "2.0"
     assert summary["candidates"][1]["quality_score_raw"] == 75
     assert summary["selected_quality_score_version"] == "2.0"
+    assert summary["generation_metadata"]["seed_strategy"] == "server-default"
     summary_path = tmp_path / "draft_sessions" / "v2.summary.json"
     candidates_module.write_json(summary_path, summary)
     assert json.loads(summary_path.read_text(encoding="utf-8")) == summary
