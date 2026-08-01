@@ -109,3 +109,14 @@ concentration but produced no within-session differences across 17 comparable
 sessions. Ranking remains blocked pending Metric adjustment and revalidation.
 See the
 [Policy 3 Metrics Foundation Report](policy_3_metrics_foundation_report.md).
+
+Candidate Differentiation Metrics add deterministic within-session observations,
+but the initial offline evidence remains insufficient for Ranking. See the
+[Candidate Differentiation Metrics Report](candidate_differentiation_metrics_report.md).
+Score is still not used by selection, and no Ranking order or threshold is
+introduced by that work.
+
+The combined 102-candidate review produced differentiation in only two of 21
+comparable sessions. All 12 fully scored design-only Policy 3 sessions retained
+top-score ties. Ranking therefore remains blocked; the current selector is the
+only production ordering.

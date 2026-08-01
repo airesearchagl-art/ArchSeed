@@ -9,10 +9,16 @@ from pathlib import Path
 from typing import Any
 
 try:
+    from tools.candidate_differentiation_metrics import (
+        calculate_candidate_differentiation_metrics,
+    )
     from tools.candidate_policy3_metrics import (
         calculate_policy3_foundation_metrics,
     )
 except ModuleNotFoundError:
+    from candidate_differentiation_metrics import (
+        calculate_candidate_differentiation_metrics,
+    )
     from candidate_policy3_metrics import calculate_policy3_foundation_metrics
 
 
@@ -49,6 +55,12 @@ def enrich_session(
         status = candidate.get("final_validation_status")
         candidate["candidate_quality_metrics"] = (
             calculate_policy3_foundation_metrics(
+                archseed_json,
+                validation_status=status if isinstance(status, str) else "UNKNOWN",
+            )
+        )
+        candidate["candidate_differentiation_metrics"] = (
+            calculate_candidate_differentiation_metrics(
                 archseed_json,
                 validation_status=status if isinstance(status, str) else "UNKNOWN",
             )

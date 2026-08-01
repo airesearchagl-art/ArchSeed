@@ -246,3 +246,9 @@ Next analysis candidates:
 - representative tolerance checks across serializers
 - explicit warning-vs-validation-vs-score responsibility
 - Policy 3.0 design review only after broader within-session variation
+
+The later
+[Candidate Differentiation Metrics Report](candidate_differentiation_metrics_report.md)
+normalizes these collision observations for diagnostics while preserving
+Opening Metrics schema `1.0`, tolerance `0.000001 mm`, and the current
+warning-only responsibility.

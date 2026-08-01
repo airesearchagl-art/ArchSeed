@@ -527,6 +527,45 @@ The Policy 3 trial is design-only and is never used for Selection or Ranking.
 See the [Policy 3 Metrics Foundation Report](docs/policy_3_metrics_foundation_report.md)
 for formulas, units, offline results, and the current decision.
 
+## Candidate Differentiation Metrics
+
+ArchSeed records deterministic, prompt-independent opening observations under
+Candidate Differentiation Metrics schema `1.0`. The Metric family covers
+normalized wall position and edge clearance, same-level/same-wall spacing,
+opening dimension dispersion, vertical placement, nominal wall-width coverage,
+and normalized collision diagnostics. Length and area values use millimeters
+and square millimeters; normalized ratios and coefficients of variation are
+dimensionless. Geometry comparison reuses the Opening Metrics tolerance of
+`0.000001 mm` without changing Opening Metrics schema `1.0`.
+
+Each component has an independent `COMPLETE`, `PARTIAL`, or `NOT_CALCULATED`
+status. Missing or invalid values remain `null`, are listed by component in
+`missing_fields`, and produce deterministic warnings; ArchSeed does not infer
+missing geometry. A larger spacing, clearance, dispersion, or diversity value
+is an observation, not an architectural quality judgment. Collision severity
+is diagnostic only and is not a Validator rule.
+
+Candidate Session JSON stores the full Metric payload for every candidate.
+Candidate Summary JSON and stdout include the principal comparison fields.
+Analysis report version `0.6` adds distributions, percentiles, session/model/
+prompt partitions, zero-variance diagnostics, and selected redundancy
+correlations. Existing sessions can be copied and enriched without rewriting
+their saved Score:
+
+```text
+python tools/reanalyze_policy3_metrics.py draft_sessions/<session>.json --output-dir draft_sessions/differentiation_reanalysis
+python tools/analyze_candidate_scores.py --input "draft_sessions/differentiation_reanalysis/*.json" --output draft_sessions/differentiation.analysis.json
+python tools/simulate_policy3_differentiation.py draft_sessions/differentiation_reanalysis/*.json --output draft_sessions/policy3.differentiation.trials.json
+```
+
+The three Policy 3 simulations are design-only. They do not save a production
+Score and are not used by Best Candidate selection or Ranking. Production Score
+Policy v2 and the current selection order (`VALID`, no repair, generation order)
+remain unchanged. See the
+[Candidate Differentiation Metrics Report](docs/candidate_differentiation_metrics_report.md)
+for formulas, data limitations, distribution evidence, and the current Policy 3
+decision.
+
 ## v0.1 Scope
 
 - Define a minimal `archseed.v0.1` JSON format.
