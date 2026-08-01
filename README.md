@@ -563,8 +563,8 @@ Score and are not used by Best Candidate selection or Ranking. Production Score
 Policy v2 and the current selection order (`VALID`, no repair, generation order)
 remain unchanged. See the
 [Candidate Differentiation Metrics Report](docs/candidate_differentiation_metrics_report.md)
-  for formulas, data limitations, distribution evidence, and the current Policy 3
-  decision.
+for formulas, data limitations, distribution evidence, and the current Policy 3
+decision.
 
 ## Candidate Generation Diversity
 
