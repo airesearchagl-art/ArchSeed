@@ -13,7 +13,7 @@ from pathlib import Path
 from typing import Any, Callable, Iterable
 
 
-ANALYSIS_VERSION = "0.6"
+ANALYSIS_VERSION = "0.7"
 KNOWN_SCORE_STATUSES = ("COMPLETE", "PARTIAL", "NOT_CALCULATED")
 RAW_REPAIR_STATUSES = (
     "NOT_NEEDED",
@@ -231,6 +231,8 @@ def normalize_candidate_record(
             "candidate_quality_metrics_availability": "malformed",
             "candidate_differentiation_metrics": {},
             "candidate_differentiation_metrics_availability": "malformed",
+            "candidate_fingerprints": {},
+            "candidate_fingerprints_availability": "malformed",
             "quality_metrics": {},
             "identity": None,
             "malformed": True,
@@ -316,6 +318,16 @@ def normalize_candidate_record(
     if not isinstance(quality_metrics, dict):
         quality_metrics = {}
         malformed = True
+    if "candidate_fingerprints" not in candidate:
+        candidate_fingerprints = {}
+        candidate_fingerprints_availability = "absent"
+    elif isinstance(candidate.get("candidate_fingerprints"), dict):
+        candidate_fingerprints = candidate["candidate_fingerprints"]
+        candidate_fingerprints_availability = "available"
+    else:
+        candidate_fingerprints = {}
+        candidate_fingerprints_availability = "malformed"
+        malformed = True
 
     return {
         "source_file": source_file,
@@ -340,6 +352,8 @@ def normalize_candidate_record(
         "candidate_differentiation_metrics_availability": (
             differentiation_metrics_availability
         ),
+        "candidate_fingerprints": candidate_fingerprints,
+        "candidate_fingerprints_availability": candidate_fingerprints_availability,
         "quality_metrics": quality_metrics,
         "identity": identity,
         "malformed": malformed,
@@ -401,10 +415,188 @@ def load_candidate_records(
                     if isinstance(payload.get("prompt_id"), str)
                     else "unreported"
                 ),
+                "generation_metadata": (
+                    payload.get("generation_metadata")
+                    if isinstance(payload.get("generation_metadata"), dict)
+                    else {}
+                ),
                 "records": records,
             }
         )
     return documents, failures
+
+
+def _fingerprint_session_analysis(records: list[dict[str, Any]]) -> dict[str, Any]:
+    keys = ("raw_fingerprint", "structural_fingerprint", "coarse_fingerprint")
+    values = {
+        key: [
+            record["candidate_fingerprints"].get(key)
+            for record in records
+            if isinstance(record.get("candidate_fingerprints"), dict)
+            and isinstance(record["candidate_fingerprints"].get(key), str)
+        ]
+        for key in keys
+    }
+    pair_count = len(records) * (len(records) - 1) // 2
+    fingerprinted_count = len(values["raw_fingerprint"])
+    fingerprint_comparable_pair_count = (
+        fingerprinted_count * (fingerprinted_count - 1) // 2
+    )
+    identical_pairs = {key: 0 for key in keys}
+    metric_relationship = Counter()
+    for left_index, left in enumerate(records):
+        for right in records[left_index + 1 :]:
+            left_fp = left.get("candidate_fingerprints", {})
+            right_fp = right.get("candidate_fingerprints", {})
+            for key in keys:
+                left_value = left_fp.get(key) if isinstance(left_fp, dict) else None
+                right_value = right_fp.get(key) if isinstance(right_fp, dict) else None
+                if isinstance(left_value, str) and left_value == right_value:
+                    identical_pairs[key] += 1
+            left_metrics = left.get("candidate_differentiation_metrics", {})
+            right_metrics = right.get("candidate_differentiation_metrics", {})
+            left_structural = (
+                left_fp.get("structural_fingerprint")
+                if isinstance(left_fp, dict)
+                else None
+            )
+            right_structural = (
+                right_fp.get("structural_fingerprint")
+                if isinstance(right_fp, dict)
+                else None
+            )
+            if not (
+                isinstance(left_structural, str)
+                and isinstance(right_structural, str)
+                and isinstance(left_metrics, dict)
+                and left_metrics
+                and isinstance(right_metrics, dict)
+                and right_metrics
+            ):
+                continue
+            metric_equal = (
+                json.dumps(left_metrics, sort_keys=True, separators=(",", ":"))
+                == json.dumps(right_metrics, sort_keys=True, separators=(",", ":"))
+            )
+            structural_equal = left_structural == right_structural
+            metric_relationship[
+                f"structural_{'same' if structural_equal else 'different'}__metrics_{'same' if metric_equal else 'different'}"
+            ] += 1
+
+    def diversity_rate(items: list[str]) -> float | None:
+        if not items:
+            return None
+        if len(items) == 1:
+            return 1.0
+        return (len(set(items)) - 1) / (len(items) - 1)
+
+    return {
+        "candidate_count": len(records),
+        "fingerprinted_candidate_count": len(values["raw_fingerprint"]),
+        "pair_count": pair_count,
+        "fingerprint_comparable_pair_count": fingerprint_comparable_pair_count,
+        "unique_raw_fingerprint_count": len(set(values["raw_fingerprint"])),
+        "unique_structural_fingerprint_count": len(
+            set(values["structural_fingerprint"])
+        ),
+        "unique_coarse_fingerprint_count": len(set(values["coarse_fingerprint"])),
+        "raw_diversity_rate": diversity_rate(values["raw_fingerprint"]),
+        "structural_diversity_rate": diversity_rate(
+            values["structural_fingerprint"]
+        ),
+        "coarse_diversity_rate": diversity_rate(values["coarse_fingerprint"]),
+        "identical_raw_pair_count": identical_pairs["raw_fingerprint"],
+        "identical_structural_pair_count": identical_pairs[
+            "structural_fingerprint"
+        ],
+        "identical_coarse_pair_count": identical_pairs["coarse_fingerprint"],
+        "identical_raw_pair_rate_among_comparable": (
+            identical_pairs["raw_fingerprint"] / fingerprint_comparable_pair_count
+            if fingerprint_comparable_pair_count
+            else None
+        ),
+        "identical_structural_pair_rate_among_comparable": (
+            identical_pairs["structural_fingerprint"]
+            / fingerprint_comparable_pair_count
+            if fingerprint_comparable_pair_count
+            else None
+        ),
+        "fingerprint_metric_relationship": dict(sorted(metric_relationship.items())),
+    }
+
+
+def _generation_configuration_key(metadata: dict[str, Any]) -> str:
+    selected = {
+        key: metadata.get(key)
+        for key in (
+            "temperature",
+            "top_p",
+            "seed_strategy",
+            "candidate_variation_strategy",
+        )
+    }
+    return json.dumps(selected, sort_keys=True, separators=(",", ":"))
+
+
+def analyze_candidate_fingerprint_diversity(
+    documents: list[dict[str, Any]],
+) -> dict[str, Any]:
+    sessions = []
+    grouped: dict[str, dict[str, list[dict[str, Any]]]] = {
+        "model": {},
+        "prompt": {},
+        "generation_configuration": {},
+    }
+    for document in documents:
+        if not document.get("session_analyzable"):
+            continue
+        analysis = _fingerprint_session_analysis(document["records"])
+        metadata = document.get("generation_metadata", {})
+        configuration_key = _generation_configuration_key(metadata)
+        sessions.append(
+            {
+                "source_file": document["source_file"],
+                "model_id": document["model_id"],
+                "prompt_id": document["prompt_id"],
+                "generation_configuration": metadata,
+                "analysis": analysis,
+            }
+        )
+        for group_name, key in (
+            ("model", document["model_id"]),
+            ("prompt", document["prompt_id"]),
+            ("generation_configuration", configuration_key),
+        ):
+            grouped[group_name].setdefault(key, []).extend(document["records"])
+
+    return {
+        "fingerprint_schema_versions": dict(
+            sorted(
+                Counter(
+                    record.get("candidate_fingerprints", {}).get(
+                        "candidate_fingerprint_schema_version", "unavailable"
+                    )
+                    for document in documents
+                    for record in document["records"]
+                ).items()
+            )
+        ),
+        "sessions": sessions,
+        "by_model": {
+            key: _fingerprint_session_analysis(records)
+            for key, records in sorted(grouped["model"].items())
+        },
+        "by_prompt": {
+            key: _fingerprint_session_analysis(records)
+            for key, records in sorted(grouped["prompt"].items())
+        },
+        "by_generation_configuration": {
+            key: _fingerprint_session_analysis(records)
+            for key, records in sorted(
+                grouped["generation_configuration"].items()
+            )
+        },
+    }
 
 
 def analyze_score_distribution(records: list[dict[str, Any]]) -> dict[str, Any]:
@@ -2302,6 +2494,9 @@ def build_analysis_report(
         "candidate_differentiation_metrics_correlations": (
             analyze_differentiation_correlations(records)
         ),
+        "candidate_fingerprint_diversity": (
+            analyze_candidate_fingerprint_diversity(documents)
+        ),
         "reproducibility_metadata": {
             "input_order": "sorted_path_then_saved_candidate_order",
             "output_group_order": "lexicographically_sorted",
@@ -2312,6 +2507,7 @@ def build_analysis_report(
             "opening_metrics_recalculated": False,
             "candidate_quality_metrics_recalculated": False,
             "candidate_differentiation_metrics_recalculated": False,
+            "candidate_fingerprints_recalculated": False,
         },
         "analysis_warnings": analysis_warnings,
     }
@@ -2334,6 +2530,7 @@ def print_analysis_summary(report: dict[str, Any]) -> str:
     ]
     raw_repairs = report["raw_repair_status_distribution"]
     raw_validations = report["raw_validation_status_distribution"]
+    fingerprint_sessions = report["candidate_fingerprint_diversity"]["sessions"]
 
     def display(value: Any) -> str:
         return "N/A" if value is None else str(value)
@@ -2355,6 +2552,15 @@ def print_analysis_summary(report: dict[str, Any]) -> str:
         f"Complete: {statuses['COMPLETE']}",
         f"Partial: {statuses['PARTIAL']}",
         f"Not calculated: {statuses['NOT_CALCULATED']}",
+        f"Fingerprint sessions: {len(fingerprint_sessions)}",
+        (
+            "Sessions with raw diversity: "
+            f"{sum(item['analysis']['unique_raw_fingerprint_count'] > 1 for item in fingerprint_sessions)}"
+        ),
+        (
+            "Sessions with structural diversity: "
+            f"{sum(item['analysis']['unique_structural_fingerprint_count'] > 1 for item in fingerprint_sessions)}"
+        ),
         (
             "Raw repair statuses: "
             + ", ".join(

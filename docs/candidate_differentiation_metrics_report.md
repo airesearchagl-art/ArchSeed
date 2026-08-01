@@ -132,9 +132,14 @@ Three proposals are evaluated offline with
 `proposed_policy_version: 3.0-draft`, `design_only: true`,
 `not_for_selection: true`, and `not_for_ranking: true`:
 
-1. Gate + Spatial Geometry
-2. Gate + Spatial Geometry + Collision Diagnostic
-3. Gate + Data Integrity + Spatial Geometry
+1. Gate + Position / Spacing / Dimensions
+2. Gate + Position / Spacing / Dimensions + Collision Diagnostic
+3. Gate + Minimal Position / Spacing
+
+The reduced proposals remove fixed assignment-completeness gates and the
+potentially redundant wall-coverage component from trial Score inputs. The
+third proposal intentionally limits the trial to two candidate-varying fields.
+This is a design-only comparison change; production Score v2 is unchanged.
 
 The existing-data trial scored 24 candidates in eight comparable sessions.
 All proposals removed 100-point concentration but retained a 100% top-score tie

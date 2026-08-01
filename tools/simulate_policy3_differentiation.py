@@ -38,8 +38,7 @@ def _spatial_components(candidate: dict[str, Any]) -> dict[str, float] | None:
     width_cv = _metric(candidate, "dimensions", "width_coefficient_of_variation")
     height_cv = _metric(candidate, "dimensions", "height_coefficient_of_variation")
     area_cv = _metric(candidate, "dimensions", "area_coefficient_of_variation")
-    coverage = _metric(candidate, "wall_coverage", "coverage_variance")
-    required = (position, spacing, width_cv, height_cv, area_cv, coverage)
+    required = (position, spacing, width_cv, height_cv, area_cv)
     if any(value is None for value in required):
         return None
     dimension = statistics.fmean((width_cv, height_cv, area_cv))
@@ -47,7 +46,6 @@ def _spatial_components(candidate: dict[str, Any]) -> dict[str, float] | None:
         "position": 100.0 * math.exp(-10.0 * position),
         "spacing": 100.0 * math.exp(-10.0 * spacing),
         "dimensions": 100.0 * math.exp(-dimension),
-        "wall_coverage": 100.0 * math.exp(-10.0 * coverage),
     }
 
 
@@ -68,23 +66,6 @@ def _collision_score(candidate: dict[str, Any]) -> float | None:
     return 100.0 * (1.0 - min(1.0, max(0.0, severity))) if severity is not None else None
 
 
-def _integrity_gate(candidate: dict[str, Any]) -> bool:
-    metrics = candidate.get("candidate_quality_metrics")
-    if not isinstance(metrics, dict):
-        return False
-    opening = metrics.get("opening_assignment")
-    if not isinstance(opening, dict):
-        return False
-    return all(
-        _finite(opening.get(field)) == 1.0
-        for field in (
-            "opening_geometry_completeness_ratio",
-            "wall_assignment_coverage_ratio",
-            "level_reference_coverage_ratio",
-        )
-    )
-
-
 def _proposal_spatial(candidate: dict[str, Any]) -> tuple[float, dict] | None:
     return _spatial_score(candidate)
 
@@ -99,12 +80,20 @@ def _proposal_collision(candidate: dict[str, Any]) -> tuple[float, dict] | None:
     return spatial_score * 0.9 + collision * 0.1, components
 
 
-def _proposal_integrity(candidate: dict[str, Any]) -> tuple[float, dict] | None:
-    return _spatial_score(candidate) if _integrity_gate(candidate) else None
+def _proposal_minimal(candidate: dict[str, Any]) -> tuple[float, dict] | None:
+    position = _metric(candidate, "position", "normalized_center_position_variance")
+    spacing = _metric(candidate, "spacing", "normalized_gap_variance")
+    if position is None or spacing is None:
+        return None
+    components = {
+        "position": 100.0 * math.exp(-10.0 * position),
+        "spacing": 100.0 * math.exp(-10.0 * spacing),
+    }
+    return statistics.fmean(components.values()), components
 
 
 PROPOSALS: dict[str, dict[str, Any]] = {
-    "gate_spatial_geometry": {
+    "gate_position_spacing_dimensions": {
         "scorer": _proposal_spatial,
         "max_points": 100,
         "gate": "VALID and all spatial components COMPLETE",
@@ -113,7 +102,7 @@ PROPOSALS: dict[str, dict[str, Any]] = {
         "repair_handling": "OUTSIDE_SCORE",
         "collision_handling": "OUTSIDE_SCORE",
     },
-    "gate_spatial_geometry_collision_diagnostic": {
+    "gate_position_spacing_dimensions_collision_diagnostic": {
         "scorer": _proposal_collision,
         "max_points": 100,
         "gate": "VALID and spatial/collision components COMPLETE",
@@ -122,10 +111,10 @@ PROPOSALS: dict[str, dict[str, Any]] = {
         "repair_handling": "OUTSIDE_SCORE",
         "collision_handling": "10_PERCENT_DIAGNOSTIC_COMPONENT",
     },
-    "gate_data_integrity_spatial_geometry": {
-        "scorer": _proposal_integrity,
+    "gate_minimal_position_spacing": {
+        "scorer": _proposal_minimal,
         "max_points": 100,
-        "gate": "VALID, data-integrity ratios equal 1.0, spatial components COMPLETE",
+        "gate": "VALID and position/spacing components COMPLETE",
         "missing_handling": "NOT_SCORED",
         "partial_handling": "NOT_SCORED",
         "repair_handling": "OUTSIDE_SCORE",

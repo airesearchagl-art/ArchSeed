@@ -143,6 +143,9 @@ def test_lmstudio_generation_saves_valid_json_and_session(
         assert payload is not None
         assert payload["model"] == "local-test-model"
         assert payload["stream"] is False
+        assert payload["temperature"] == 0
+        assert "top_p" not in payload
+        assert "seed" not in payload
         assert "Return ArchSeed JSON only." in payload["messages"][0]["content"]
         return {
             "choices": [
@@ -181,7 +184,57 @@ def test_lmstudio_generation_saves_valid_json_and_session(
     assert saved_session["repair_status"] == "NOT_NEEDED"
     assert saved_session["repair_messages"] == []
     assert saved_session["final_validation_status"] == "VALID"
+    assert saved_session["generation_request_metadata"]["top_p_source"] == "server_default"
     assert calls == [("GET", "/v1/models"), ("POST", "/v1/chat/completions")]
+
+
+def test_lmstudio_generation_sends_explicit_diversity_overrides(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    valid_json = {
+        "schemaVersion": "archseed.v0.1",
+        "units": "mm",
+        "project": {"name": "Diversity override"},
+        "building": {
+            "footprint": {"width": 8000, "depth": 6000},
+            "levels": [{"name": "Level 1", "height": 3000}],
+        },
+    }
+
+    def fake_request_json(
+        _host: str,
+        _port: int,
+        path: str,
+        *,
+        method: str,
+        payload: dict | None = None,
+        timeout: float,
+    ) -> dict:
+        assert path.endswith("/chat/completions")
+        assert payload is not None
+        assert payload["temperature"] == 0.7
+        assert payload["top_p"] == 0.9
+        assert payload["seed"] == 42
+        assert "Candidate variation instruction" in payload["messages"][0]["content"]
+        return {"choices": [{"message": {"content": json.dumps(valid_json)}}]}
+
+    monkeypatch.setattr(lmstudio_generate, "request_json", fake_request_json)
+    session = generate_with_lmstudio(
+        "simple house",
+        config_path=EXAMPLE_CONFIG_PATH,
+        output_json=tmp_path / "generated" / "override.v0.1.json",
+        output_session=tmp_path / "draft_sessions" / "override.session.json",
+        model_override="local-chat-model",
+        temperature_override=0.7,
+        top_p=0.9,
+        seed=42,
+        prompt_suffix="Generate candidate 1 of 3.",
+    )
+    metadata = session["generation_request_metadata"]
+    assert metadata["temperature_source"] == "cli_override"
+    assert metadata["seed"] == 42
+    assert metadata["prompt_suffix_applied"] is True
 
 
 def test_lmstudio_generation_model_override_skips_models_endpoint(

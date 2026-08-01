@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Any
 
 try:
+    from tools.candidate_fingerprint import calculate_candidate_fingerprints
     from tools.candidate_differentiation_metrics import (
         calculate_candidate_differentiation_metrics,
     )
@@ -16,6 +17,7 @@ try:
         calculate_policy3_foundation_metrics,
     )
 except ModuleNotFoundError:
+    from candidate_fingerprint import calculate_candidate_fingerprints
     from candidate_differentiation_metrics import (
         calculate_candidate_differentiation_metrics,
     )
@@ -65,6 +67,10 @@ def enrich_session(
                 validation_status=status if isinstance(status, str) else "UNKNOWN",
             )
         )
+        candidate["candidate_fingerprints"] = calculate_candidate_fingerprints(
+            archseed_json,
+            validation_status=status if isinstance(status, str) else "UNKNOWN",
+        )
         calculated += int(archseed_json is not None)
         unavailable += int(archseed_json is None)
     enriched["policy3_metrics_reanalysis"] = {
@@ -73,6 +79,7 @@ def enrich_session(
         "candidate_count": len(candidates),
         "candidate_json_loaded_count": calculated,
         "candidate_json_unavailable_count": unavailable,
+        "candidate_fingerprints_recalculated": True,
     }
     return enriched, calculated, unavailable
 

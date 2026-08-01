@@ -65,9 +65,9 @@ def test_three_policy_proposals_are_design_only() -> None:
     assert report["not_for_ranking"] is True
     assert report["saved_scores_recalculated"] is False
     assert set(report["proposals"]) == {
-        "gate_spatial_geometry",
-        "gate_spatial_geometry_collision_diagnostic",
-        "gate_data_integrity_spatial_geometry",
+        "gate_position_spacing_dimensions",
+        "gate_position_spacing_dimensions_collision_diagnostic",
+        "gate_minimal_position_spacing",
     }
     assert documents == original
 
@@ -76,7 +76,7 @@ def test_policy_trial_detects_session_difference_and_selection_agreement() -> No
     report = simulate(
         [{"candidates": [candidate(1, 0.0, selected=True), candidate(2, 0.1)]}]
     )
-    proposal = report["proposals"]["gate_spatial_geometry"]
+    proposal = report["proposals"]["gate_position_spacing_dimensions"]
     assert proposal["candidate_count"] == 2
     assert proposal["unique_score_count"] == 2
     assert proposal["difference_session_rate"] == 1
@@ -97,15 +97,13 @@ def test_partial_metrics_are_not_scored_and_cannot_gain_from_missingness() -> No
         assert proposal["partial_handling"] == "NOT_SCORED"
 
 
-def test_integrity_gate_excludes_incomplete_assignment() -> None:
-    incomplete = candidate(2, 0.1)
-    incomplete["candidate_quality_metrics"]["opening_assignment"][
-        "wall_assignment_coverage_ratio"
-    ] = 0.5
+def test_minimal_proposal_uses_only_position_and_spacing() -> None:
+    incomplete_dimensions = candidate(2, 0.1)
+    incomplete_dimensions["candidate_differentiation_metrics"]["components"][
+        "dimensions"
+    ]["calculation_status"] = "PARTIAL"
     report = simulate(
-        [{"candidates": [candidate(1, 0.0), incomplete]}]
+        [{"candidates": [candidate(1, 0.0), incomplete_dimensions]}]
     )
-    assert report["proposals"]["gate_spatial_geometry"]["candidate_count"] == 2
-    assert report["proposals"]["gate_data_integrity_spatial_geometry"][
-        "candidate_count"
-    ] == 1
+    assert report["proposals"]["gate_position_spacing_dimensions"]["candidate_count"] == 1
+    assert report["proposals"]["gate_minimal_position_spacing"]["candidate_count"] == 2

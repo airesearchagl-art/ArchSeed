@@ -245,6 +245,7 @@ def build_session(
     repair_status: str = "NOT_REQUESTED",
     repair_messages: list[str] | None = None,
     final_validation_status: str | None = None,
+    generation_request_metadata: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     return {
         "user_prompt": description,
@@ -258,6 +259,7 @@ def build_session(
         "repair_status": repair_status,
         "repair_messages": repair_messages or [],
         "final_validation_status": final_validation_status or validation_status,
+        "generation_request_metadata": generation_request_metadata or {},
         "sketchup_import_command": build_import_command(output_json),
         "created_at": utc_now(),
         "notes": notes if model is None else f"{notes} Model: {model}.",
@@ -273,6 +275,10 @@ def generate_with_lmstudio(
     timeout: float = DEFAULT_TIMEOUT_SECONDS,
     model_override: str | None = None,
     repair_attempts: int = 0,
+    temperature_override: float | None = None,
+    top_p: float | None = None,
+    seed: int | None = None,
+    prompt_suffix: str | None = None,
 ) -> dict[str, Any]:
     if not 0 <= repair_attempts <= MAX_REPAIR_ATTEMPTS:
         raise LMStudioGenerationError(
@@ -283,6 +289,8 @@ def generate_with_lmstudio(
     validated_config = validate_llm_config(config)
     host, port, base_path = parse_local_base_url(validated_config["base_url"])
     prompt = build_prompt(description, validated_config)
+    if prompt_suffix:
+        prompt = f"{prompt}\n\nCandidate variation instruction:\n{prompt_suffix.strip()}"
     model = select_model(
         validated_config,
         host=host,
@@ -292,6 +300,18 @@ def generate_with_lmstudio(
         model_override=model_override,
     )
 
+    temperature = (
+        float(temperature_override)
+        if temperature_override is not None
+        else float(validated_config["temperature"])
+    )
+    if not 0 <= temperature <= 2:
+        raise LMStudioGenerationError("temperature must be from 0 to 2.")
+    if top_p is not None and not 0 < top_p <= 1:
+        raise LMStudioGenerationError("top_p must be greater than 0 and at most 1.")
+    if seed is not None and (isinstance(seed, bool) or not isinstance(seed, int)):
+        raise LMStudioGenerationError("seed must be an integer.")
+
     request_payload = {
         "model": model,
         "messages": [
@@ -300,9 +320,32 @@ def generate_with_lmstudio(
                 "content": prompt,
             }
         ],
-        "temperature": validated_config["temperature"],
+        "temperature": temperature,
         "max_tokens": validated_config["max_output_tokens"],
         "stream": False,
+    }
+    if top_p is not None:
+        request_payload["top_p"] = float(top_p)
+    if seed is not None:
+        request_payload["seed"] = seed
+    generation_request_metadata = {
+        "temperature": temperature,
+        "temperature_source": (
+            "cli_override" if temperature_override is not None else "config"
+        ),
+        "top_p": top_p,
+        "top_p_source": "cli_override" if top_p is not None else "server_default",
+        "seed": seed,
+        "seed_source": "derived_cli" if seed is not None else "server_default",
+        "prompt_suffix_applied": bool(prompt_suffix),
+        "max_output_tokens": validated_config["max_output_tokens"],
+        "max_output_tokens_source": "config",
+        "response_format": None,
+        "response_format_source": "not_sent",
+        "top_k": None,
+        "min_p": None,
+        "repeat_penalty": None,
+        "stop": None,
     }
 
     try:
@@ -329,6 +372,7 @@ def generate_with_lmstudio(
             ),
             repair_status="NOT_APPLICABLE",
             final_validation_status="INVALID",
+            generation_request_metadata=generation_request_metadata,
         )
         write_json(output_session, session)
         raise
@@ -424,6 +468,7 @@ def generate_with_lmstudio(
             repair_status=repair_status,
             repair_messages=repair_messages,
             final_validation_status="INVALID",
+            generation_request_metadata=generation_request_metadata,
         )
         write_json(output_session, session)
         raise failure
@@ -442,6 +487,7 @@ def generate_with_lmstudio(
         repair_status=repair_status,
         repair_messages=repair_messages,
         final_validation_status="VALID",
+        generation_request_metadata=generation_request_metadata,
     )
     write_json(output_session, session)
     return session

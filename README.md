@@ -563,8 +563,29 @@ Score and are not used by Best Candidate selection or Ranking. Production Score
 Policy v2 and the current selection order (`VALID`, no repair, generation order)
 remain unchanged. See the
 [Candidate Differentiation Metrics Report](docs/candidate_differentiation_metrics_report.md)
-for formulas, data limitations, distribution evidence, and the current Policy 3
-decision.
+  for formulas, data limitations, distribution evidence, and the current Policy 3
+  decision.
+
+## Candidate Generation Diversity
+
+Multiple-candidate generation keeps its original defaults but can now run
+explicit local diversity experiments with `--temperature`, `--top-p`,
+`--seed-strategy`, and `--candidate-variation-strategy`. The default still uses
+the config temperature, sends no seed, leaves `top_p` to the local server, and
+uses the same prompt for every candidate.
+
+```powershell
+python tools/generate_candidates_with_lmstudio.py "small office with openings" --count 3 --temperature 0.7 --top-p 0.9 --seed 1000 --seed-strategy increment --candidate-variation-strategy variation-axis --summary-json draft_sessions/diversity.summary.json
+```
+
+Candidate Session and Summary JSON record generation metadata plus raw,
+structural, and coarse SHA-256 fingerprints. Analysis report version `0.7`
+groups fingerprint diversity by session, model, prompt, and generation
+configuration. Fingerprints are observations only: they do not affect Quality
+Score, the current `VALID`/no-repair/generation-order selector, or Ranking.
+Generated artifacts remain ignored by Git. See the
+[Candidate Generation Diversity Report](docs/candidate_generation_diversity_report.md)
+for canonicalization rules, seed formulas, experiment conditions, and limits.
 
 ## v0.1 Scope
 
