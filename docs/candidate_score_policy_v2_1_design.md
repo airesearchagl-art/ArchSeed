@@ -1,5 +1,10 @@
 # Candidate Quality Score Policy v2.1 Adjustment Design
 
+> Historical design note: production Policy 3 uses the reduced
+> position/spacing/dimension-dispersion contract, not the provisional formulas
+> below. See the
+> [Policy 3 Production Score Report](policy_3_production_score_report.md).
+
 ## Status
 
 Design and offline simulation only. This document does not change the

@@ -1,5 +1,16 @@
 # Candidate Ranking Design Preconditions
 
+## 0.9 production-score decision
+
+Policy 3 Score `3.0` is production for new Candidate Sessions but remains
+disconnected from Selection. On the same 49 candidates and 16 comparable
+sessions, offline reevaluation reduced 100-point concentration from 79.59% to
+0%, top-score ties from 87.50% to 50.00%, and all-equal sessions from 81.25%
+to 37.50%. This supports a separate Selection-connection validation, not
+Ranking. Ranking remains deferred pending that validation, broader data,
+manipulation-risk review, and explicit thresholds. See the
+[Policy 3 Production Score Report](policy_3_production_score_report.md).
+
 ## Current State
 
 ArchSeed currently selects the best candidate in this order:

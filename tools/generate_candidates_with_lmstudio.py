@@ -20,6 +20,7 @@ try:
     )
     from tools.candidate_quality import calculate_candidate_quality
     from tools.candidate_quality_score import calculate_quality_score
+    from tools.candidate_quality_score_v3 import calculate_quality_score_v3
     from tools.generate_with_lmstudio import (
         DEFAULT_TIMEOUT_SECONDS,
         MAX_REPAIR_ATTEMPTS,
@@ -47,6 +48,7 @@ except ModuleNotFoundError:
     from candidate_policy3_metrics import calculate_policy3_foundation_metrics
     from candidate_quality import calculate_candidate_quality
     from candidate_quality_score import calculate_quality_score
+    from candidate_quality_score_v3 import calculate_quality_score_v3
     from generate_with_lmstudio import (
         DEFAULT_TIMEOUT_SECONDS,
         MAX_REPAIR_ATTEMPTS,
@@ -75,6 +77,7 @@ DEFAULT_SESSION_ROOT = Path("draft_sessions")
 GENERATION_METADATA_SCHEMA_VERSION = "1.0"
 SEED_STRATEGIES = ("server-default", "fixed", "increment", "explicit-list")
 VARIATION_STRATEGIES = ("identical", "candidate-index", "variation-axis")
+SCORE_POLICIES = ("v2", "v3")
 VARIATION_AXES = (
     "balanced distribution across available exterior walls",
     "asymmetric opening placement",
@@ -282,15 +285,29 @@ def _add_quality_metrics(record: dict[str, Any], candidate_path: Path) -> None:
     )
 
 
-def _add_quality_score(record: dict[str, Any]) -> None:
-    score = calculate_quality_score(
-        record.get("quality_metrics"),
-        str(record.get("final_validation_status", "INVALID")),
-        str(record.get("repair_status", "NOT_APPLICABLE")),
-        metrics_status=str(
-            record.get("quality_metrics_status", "NOT_CALCULATED")
-        ),
-    )
+def _add_quality_score(record: dict[str, Any], *, score_policy: str = "v3") -> None:
+    if score_policy == "v2":
+        score = calculate_quality_score(
+            record.get("quality_metrics"),
+            str(record.get("final_validation_status", "INVALID")),
+            str(record.get("repair_status", "NOT_APPLICABLE")),
+            metrics_status=str(
+                record.get("quality_metrics_status", "NOT_CALCULATED")
+            ),
+        )
+    elif score_policy == "v3":
+        score = calculate_quality_score_v3(
+            final_validation_status=str(
+                record.get("final_validation_status", "INVALID")
+            ),
+            opening_quality_metrics=record.get("opening_quality_metrics"),
+            candidate_quality_metrics=record.get("candidate_quality_metrics"),
+            candidate_differentiation_metrics=record.get(
+                "candidate_differentiation_metrics"
+            ),
+        )
+    else:
+        raise CandidateGenerationError(f"unsupported score policy: {score_policy}")
     record.update(score)
 
 
@@ -314,6 +331,7 @@ def generate_candidates(
     candidate_variation_strategy: str = "identical",
     generation_condition_id: str | None = None,
     experiment_pair_id: str | None = None,
+    score_policy: str = "v3",
 ) -> dict[str, Any]:
     if not MIN_CANDIDATE_COUNT <= count <= MAX_CANDIDATE_COUNT:
         raise CandidateGenerationError(
@@ -330,6 +348,8 @@ def generate_candidates(
         raise CandidateGenerationError(
             f"unsupported variation strategy: {candidate_variation_strategy}"
         )
+    if score_policy not in SCORE_POLICIES:
+        raise CandidateGenerationError(f"unsupported score policy: {score_policy}")
     if temperature is not None and not 0 <= temperature <= 2:
         raise CandidateGenerationError("temperature must be from 0 to 2.")
     if top_p is not None and not 0 < top_p <= 1:
@@ -408,7 +428,7 @@ def generate_candidates(
             "generation_request_metadata", {}
         )
         _add_quality_metrics(candidate_record, candidate_path)
-        _add_quality_score(candidate_record)
+        _add_quality_score(candidate_record, score_policy=score_policy)
         candidates.append(candidate_record)
 
     selected, selection_reason = select_best_candidate(candidates)
@@ -466,6 +486,7 @@ def generate_candidates(
             "max_output_tokens": validated_config.get("max_output_tokens"),
         },
         "generation_metadata": generation_metadata,
+        "score_policy": score_policy,
         "generator_mode": "lmstudio_local_multiple_candidates",
         "candidate_count": count,
         "candidates": candidates,
@@ -610,6 +631,15 @@ def build_candidate_summary(session: dict[str, Any]) -> dict[str, Any]:
                 "quality_score_warnings": candidate.get(
                     "quality_score_warnings", []
                 ),
+                "score_status": candidate.get("score_status"),
+                "score_total": candidate.get("score_total"),
+                "score_max": candidate.get("score_max"),
+                "score_components": candidate.get("score_components", {}),
+                "score_gate": candidate.get("score_gate", {}),
+                "score_warnings": candidate.get("score_warnings", []),
+                "source_metric_schema_versions": candidate.get(
+                    "source_metric_schema_versions", {}
+                ),
                 "quality_score_version": candidate.get(
                     "quality_score_version"
                 ),
@@ -630,6 +660,25 @@ def build_candidate_summary(session: dict[str, Any]) -> dict[str, Any]:
         ),
         None,
     )
+    scored = [
+        candidate
+        for candidate in candidates
+        if isinstance(candidate.get("score_total"), (int, float))
+        and not isinstance(candidate.get("score_total"), bool)
+    ]
+    highest_score = max(
+        (float(candidate["score_total"]) for candidate in scored),
+        default=None,
+    )
+    highest = [
+        candidate
+        for candidate in scored
+        if float(candidate["score_total"]) == highest_score
+    ]
+    selected_index = (
+        selected_record.get("candidate_index") if selected_record else None
+    )
+    highest_indexes = [candidate.get("candidate_index") for candidate in highest]
     return {
         "prompt_id": session.get("prompt_id"),
         "model_id": session.get("model_id"),
@@ -649,6 +698,20 @@ def build_candidate_summary(session: dict[str, Any]) -> dict[str, Any]:
             if selected_record
             else None
         ),
+        "score_selection_observation": {
+            "quality_score_used_for_selection": "no",
+            "selected_candidate_index": selected_index,
+            "highest_score": highest_score,
+            "highest_score_candidate_index": (
+                highest_indexes[0] if highest_indexes else None
+            ),
+            "highest_score_candidate_indexes": highest_indexes,
+            "highest_score_tie_count": len(highest),
+            "score_tie_count": len(highest),
+            "selected_is_highest_score": (
+                selected_index in highest_indexes if selected_index is not None else None
+            ),
+        },
     }
 
 
@@ -788,6 +851,7 @@ def format_candidate_summary(summary: dict[str, Any]) -> str:
                 f"  json_path: {candidate['json_path']}",
             ]
         )
+    observation = summary.get("score_selection_observation", {})
     lines.extend(
         [
             "BEST CANDIDATE",
@@ -799,6 +863,18 @@ def format_candidate_summary(summary: dict[str, Any]) -> str:
                 f"{summary.get('selected_quality_score_version') or 'unversioned'}"
             ),
             "  quality_score_used_for_selection: no",
+            (
+                "  highest_policy_score: "
+                f"{observation.get('highest_score')}"
+            ),
+            (
+                "  highest_policy_score_candidate_indexes: "
+                f"{observation.get('highest_score_candidate_indexes', [])}"
+            ),
+            (
+                "  selected_is_highest_policy_score: "
+                f"{observation.get('selected_is_highest_score')}"
+            ),
             (
                 "  sketchup_import_command: "
                 f"{summary['sketchup_import_command']}"
@@ -880,6 +956,12 @@ def build_parser() -> argparse.ArgumentParser:
         help="Stable paired-comparison identifier stored in generation metadata.",
     )
     parser.add_argument(
+        "--score-policy",
+        choices=SCORE_POLICIES,
+        default="v3",
+        help="Quality score policy saved per candidate (default: v3).",
+    )
+    parser.add_argument(
         "--timeout",
         type=float,
         default=DEFAULT_TIMEOUT_SECONDS,
@@ -923,6 +1005,7 @@ def main(argv: list[str] | None = None) -> int:
             candidate_variation_strategy=args.candidate_variation_strategy,
             generation_condition_id=args.generation_condition_id,
             experiment_pair_id=args.experiment_pair_id,
+            score_policy=args.score_policy,
         )
         summary = build_candidate_summary(session)
         if args.summary_json is not None:

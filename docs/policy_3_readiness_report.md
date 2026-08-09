@@ -1,5 +1,10 @@
 # Candidate Diversity Validation and Policy 3 Readiness
 
+> Production update: Policy 3 Score `3.0` is implemented without Selection
+> connection. The final contract and 141-candidate offline reevaluation are in
+> the [Policy 3 Production Score Report](policy_3_production_score_report.md).
+> This document preserves the preceding design/readiness evidence.
+
 ## Scope and boundaries
 
 - base commit: `b02262e5d8c9f3a11035493ea0599df67600aa94`

@@ -164,9 +164,11 @@ def test_generate_candidates_writes_comparison_session_and_best_json(
         run_id="test-run",
         generation_condition_id="baseline",
         experiment_pair_id="pair-01",
+        score_policy="v2",
     )
 
     assert session["candidate_count"] == 3
+    assert session["score_policy"] == "v2"
     assert session["model_id"] == "fixture-model"
     assert session["prompt_id"] == "rectangular-office"
     assert session["generation_settings"]["repair_attempts"] == 1
@@ -397,7 +399,7 @@ def test_quality_score_inherits_partial_metrics_status() -> None:
             "opening_to_wall_area_ratio": 0.2,
         },
     }
-    candidates_module._add_quality_score(record)
+    candidates_module._add_quality_score(record, score_policy="v2")
     assert record["quality_score"] == 85
     assert record["quality_score_status"] == "PARTIAL"
     assert record["quality_score_warnings"]

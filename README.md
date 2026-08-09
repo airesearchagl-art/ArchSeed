@@ -351,6 +351,27 @@ distribution is unavailable. The namespace records `calculation_status`,
 `NOT_CALCULATED` component statuses. Collision and concentration observations
 do not establish architectural quality, code compliance, or design intent.
 
+## Policy 3 Production Quality Score
+
+New Candidate Sessions use deterministic Policy 3 Score `3.0` by default.
+Policy 3 gates on `VALID`, supported Metric versions, complete required
+geometry, and calculable position/spacing/dimension inputs. Fixed 40/35/25
+weights are never redistributed. Collision is warning-only, completeness is a
+gate, and repair is outside Score.
+
+```powershell
+python tools/generate_candidates_with_lmstudio.py "small office with openings" --count 3 --score-policy v3
+python tools/generate_candidates_with_lmstudio.py "small office with openings" --count 3 --score-policy v2
+python tools/reevaluate_policy3_scores.py "draft_sessions/**/*.candidates.session.json" --output draft_sessions/policy3-production.analysis.json
+```
+
+Policy v2 remains available and existing JSON is not migrated. Analysis `0.9`
+partitions mixed versions and adds Policy 3 observations. Highest Score is
+reported separately from the selected candidate: Score is not used by the
+unchanged `VALID`, no-repair, generation-order selector. Ranking is not
+implemented. See the
+[Policy 3 Production Score Report](docs/policy_3_production_score_report.md).
+
 ## v0.7 Candidate Quality Score Policy v2
 
 Policy v2 converts deterministic candidate metrics into a prompt-independent
@@ -393,7 +414,7 @@ rewritten or assigned an inferred version. See
 [Candidate Quality Score Policy v2](docs/candidate_score_policy_v2.md) for the
 implementation policy and migration constraints.
 
-Quality Score remains unused by best-candidate selection. Selection still uses
+Policy v2 remains unused by best-candidate selection. Selection still uses
 final validation, no-repair preference, and generation order. Ranking is not
 implemented and will not be considered until v2 score distributions are
 reviewed.
@@ -428,7 +449,7 @@ python tools/generate_candidates_with_lmstudio.py "small rectangular office with
 
 Session and Summary JSON record `prompt_id`, `model_id`, candidate/repair
 settings, temperature, and output-token limit. They do not record secrets.
-Analysis report version `0.5` preserves prior fields and adds raw repair and
+Analysis report version `0.9` preserves prior fields and adds raw repair and
 validation statuses, collision severity percentiles, calculation rates, schema
 grouping, and collision/distribution differences by session. Percentiles use
 linear interpolation at `(n - 1) * q` over finite sorted values. Generated
@@ -512,8 +533,8 @@ perimeter-to-area ratio, normalized compactness, logarithmic aspect deviation,
 opening geometry completeness, wall assignment coverage, and level reference
 coverage are stored for every candidate and included in Candidate Summary.
 
-These Metrics are not used by Quality Score, Best Candidate selection, or
-Ranking. Missing values are not inferred; calculation returns `PARTIAL` or
+These Metrics are production Policy 3 inputs but are not used by Best Candidate
+selection or Ranking. Missing values are not inferred; calculation returns `PARTIAL` or
 `NOT_CALCULATED` with deterministic warnings. Existing sessions can be copied
 and enriched offline without rewriting Score:
 
@@ -523,7 +544,8 @@ python tools/analyze_candidate_scores.py --input "draft_sessions/policy3_reanaly
 python tools/simulate_policy3_foundation.py draft_sessions/policy3_reanalysis/*.json --output draft_sessions/policy3.trials.json
 ```
 
-The Policy 3 trial is design-only and is never used for Selection or Ranking.
+The historical Policy 3 trial is design-only. Production Policy 3 remains
+unused by Selection and Ranking.
 See the [Policy 3 Metrics Foundation Report](docs/policy_3_metrics_foundation_report.md)
 for formulas, units, offline results, and the current decision.
 
@@ -558,10 +580,10 @@ python tools/analyze_candidate_scores.py --input "draft_sessions/differentiation
 python tools/simulate_policy3_differentiation.py draft_sessions/differentiation_reanalysis/*.json --output draft_sessions/policy3.differentiation.trials.json
 ```
 
-The three Policy 3 simulations are design-only. They do not save a production
-Score and are not used by Best Candidate selection or Ranking. Production Score
-Policy v2 and the current selection order (`VALID`, no repair, generation order)
-remain unchanged. See the
+The three Policy 3 simulations remain historical design-only tools. Production
+Policy 3 now saves Score `3.0`; Policy v2 remains available explicitly. Neither
+Score changes the current selection order (`VALID`, no repair, generation
+order), and Ranking remains absent. See the
 [Candidate Differentiation Metrics Report](docs/candidate_differentiation_metrics_report.md)
 for formulas, data limitations, distribution evidence, and the current Policy 3
 decision.
@@ -579,7 +601,7 @@ python tools/generate_candidates_with_lmstudio.py "small office with openings" -
 ```
 
 Candidate Session and Summary JSON record generation metadata plus raw,
-structural, and coarse SHA-256 fingerprints. Analysis report version `0.8`
+structural, and coarse SHA-256 fingerprints. Analysis report version `0.9`
 groups fingerprint diversity by session, model, prompt, generation condition,
 and paired baseline comparison. Stable `--generation-condition-id` and
 `--experiment-pair-id` values make denominators and pairing explicit; resumable
