@@ -8,12 +8,17 @@ import re
 import statistics
 import sys
 from collections import Counter
+from collections.abc import Callable, Iterable
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Callable, Iterable
+from typing import Any
 
+ANALYSIS_VERSION = "0.8"
 
-ANALYSIS_VERSION = "0.7"
+try:
+    from tools.generation_condition_analysis import analyze_generation_conditions
+except ModuleNotFoundError:
+    from generation_condition_analysis import analyze_generation_conditions
 KNOWN_SCORE_STATUSES = ("COMPLETE", "PARTIAL", "NOT_CALCULATED")
 RAW_REPAIR_STATUSES = (
     "NOT_NEEDED",
@@ -215,6 +220,10 @@ def normalize_candidate_record(
         return {
             "source_file": source_file,
             "candidate_index": None,
+            "validation_message": "",
+            "repair_attempts": 0,
+            "generation_outcome": "unknown",
+            "generation_error_category": "MalformedCandidateRecord",
             "final_validation_status": "UNKNOWN",
             "repair_category": "UNKNOWN",
             "raw_repair_status": "unsupported",
@@ -332,6 +341,27 @@ def normalize_candidate_record(
     return {
         "source_file": source_file,
         "candidate_index": candidate_index,
+        "validation_message": (
+            candidate.get("validation_message")
+            if isinstance(candidate.get("validation_message"), str)
+            else ""
+        ),
+        "repair_attempts": (
+            candidate.get("repair_attempts")
+            if isinstance(candidate.get("repair_attempts"), int)
+            and not isinstance(candidate.get("repair_attempts"), bool)
+            else 0
+        ),
+        "generation_outcome": (
+            candidate.get("generation_outcome")
+            if candidate.get("generation_outcome") in {"completed", "failed"}
+            else "unknown"
+        ),
+        "generation_error_category": (
+            candidate.get("generation_error_category")
+            if isinstance(candidate.get("generation_error_category"), str)
+            else None
+        ),
         "final_validation_status": final_status,
         "repair_category": normalize_repair_status(candidate),
         "raw_repair_status": raw_repair_status(candidate),
@@ -2496,6 +2526,9 @@ def build_analysis_report(
         ),
         "candidate_fingerprint_diversity": (
             analyze_candidate_fingerprint_diversity(documents)
+        ),
+        "generation_condition_comparison": analyze_generation_conditions(
+            documents
         ),
         "reproducibility_metadata": {
             "input_order": "sorted_path_then_saved_candidate_order",

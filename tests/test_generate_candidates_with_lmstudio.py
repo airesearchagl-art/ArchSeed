@@ -10,17 +10,16 @@ import tools.generate_candidates_with_lmstudio as candidates_module
 from tools.generate_candidates_with_lmstudio import (
     CandidateGenerationError,
     build_candidate_summary,
+    candidate_count,
     candidate_prompt_suffix,
     candidate_seed,
-    candidate_count,
     format_candidate_summary,
     generate_candidates,
-    main as candidates_main,
     select_best_candidate,
 )
+from tools.generate_candidates_with_lmstudio import main as candidates_main
 from tools.validate_archseed import ValidationError
 from tools.validate_llm_config import ConfigValidationError
-
 
 ROOT = Path(__file__).resolve().parents[1]
 CLI_PATH = ROOT / "tools" / "generate_candidates_with_lmstudio.py"
@@ -163,6 +162,8 @@ def test_generate_candidates_writes_comparison_session_and_best_json(
         model_override="fixture-model",
         prompt_id="rectangular-office",
         run_id="test-run",
+        generation_condition_id="baseline",
+        experiment_pair_id="pair-01",
     )
 
     assert session["candidate_count"] == 3
@@ -273,6 +274,9 @@ def test_generate_candidates_writes_comparison_session_and_best_json(
     assert summary["candidates"][1]["quality_score_raw"] == 75
     assert summary["selected_quality_score_version"] == "2.0"
     assert summary["generation_metadata"]["seed_strategy"] == "server-default"
+    assert summary["generation_metadata"]["generation_condition_id"] == "baseline"
+    assert summary["generation_metadata"]["experiment_pair_id"] == "pair-01"
+    assert summary["generation_metadata"]["generated_at"] == saved_session["created_at"]
     summary_path = tmp_path / "draft_sessions" / "v2.summary.json"
     candidates_module.write_json(summary_path, summary)
     assert json.loads(summary_path.read_text(encoding="utf-8")) == summary
