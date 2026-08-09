@@ -106,6 +106,24 @@ variance, formula, threshold, Selection coupling, or Ranking coupling is introdu
 
 ## Manual review and next phase
 
+For a five-candidate usability pilot, select exactly five source blind IDs and
+generate an ignored pilot pack, checkbox Markdown form, and unreviewed JSON template:
+
+```powershell
+python tools/manage_human_quality_reviews.py prepare-pilot `
+  draft_sessions/human-review-pilot/source-25.review-pack.json `
+  draft_sessions/human-review-pilot/pilot-5.review-pack.json `
+  draft_sessions/human-review-pilot/pilot-5.review-form.md `
+  draft_sessions/human-review-pilot/pilot-5.review-template.json `
+  --blind-id blind_001 --blind-id blind_004 --blind-id blind_016 `
+  --blind-id blind_019 --blind-id blind_022
+```
+
+The command requires five unique IDs, preserves their requested order, assigns
+`HR-PILOT-001` through `HR-PILOT-005`, and leaves `label`, `confidence`, and
+`created_at` null. The resulting template is intentionally invalid for import until a
+human completes all required review fields. No review result is inferred.
+
 1. Export the canonical 25-item JSON and Markdown without opening Score reports.
 2. Assign at least 20 items per anonymous reviewer; prefer two reviewers over the same
    20+ candidates.

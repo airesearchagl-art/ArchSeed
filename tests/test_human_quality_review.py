@@ -9,6 +9,9 @@ from tools.analyze_human_quality_reviews import ANALYSIS_VERSION, analyze_human_
 from tools.analyze_policy3_ground_truth import build_blind_review_pack
 from tools.human_quality_review import (
     HUMAN_QUALITY_REVIEW_SCHEMA_VERSION,
+    REASON_CODES,
+    build_pilot_review_pack,
+    build_review_template,
     create_review_record,
     import_review_document,
     render_review_pack_markdown,
@@ -167,3 +170,89 @@ def test_unknown_candidate_is_rejected_and_old_ground_truth_remains_compatible()
     assert existing["ground_truth"]["schema_version"] == "1.0"
     with pytest.raises(ValueError, match="Unknown candidate_reference"):
         analyze_human_quality_reviews([existing], [review("r1", "missing")])
+
+
+def _source_blind_pack() -> dict:
+    records = []
+    for index in range(1, 7):
+        candidate = archseed([opening(500 * index)])
+        value = evaluate_candidate(candidate, candidate_reference=f"candidate:{index}")
+        value.update({
+            "candidate": candidate,
+            "model_id": f"secret-model-{index}",
+            "prompt_id": f"secret-prompt-{index}",
+            "generation_condition_id": "secret-condition",
+            "selected": index == 1,
+        })
+        records.append(value)
+    return build_blind_review_pack(records)
+
+
+def test_pilot_pack_contains_exactly_five_in_requested_order() -> None:
+    pack = build_pilot_review_pack(
+        _source_blind_pack(),
+        ["blind_006", "blind_002", "blind_004", "blind_001", "blind_005"],
+    )
+
+    assert pack["candidate_count"] == 5
+    assert [item["blind_review_id"] for item in pack["items"]] == [
+        "HR-PILOT-001", "HR-PILOT-002", "HR-PILOT-003",
+        "HR-PILOT-004", "HR-PILOT-005",
+    ]
+    assert [item["source_blind_review_id"] for item in pack["items"]] == [
+        "blind_006", "blind_002", "blind_004", "blind_001", "blind_005",
+    ]
+    assert pack["allowed_reason_codes"] == list(REASON_CODES)
+    assert pack["human_review_performed"] is False
+
+
+@pytest.mark.parametrize(
+    "ids",
+    [
+        ["blind_001"] * 5,
+        ["blind_001", "blind_002", "blind_003", "blind_004"],
+        ["blind_001", "blind_002", "blind_003", "blind_004", "missing"],
+    ],
+)
+def test_pilot_pack_rejects_invalid_selection(ids: list[str]) -> None:
+    with pytest.raises(ValueError):
+        build_pilot_review_pack(_source_blind_pack(), ids)
+
+
+def test_pilot_markdown_is_complete_and_anchoring_fields_are_absent() -> None:
+    pack = build_pilot_review_pack(
+        _source_blind_pack(),
+        ["blind_001", "blind_002", "blind_003", "blind_004", "blind_005"],
+    )
+    markdown = render_review_pack_markdown(pack)
+    serialized_items = json.dumps(pack["items"]).lower()
+
+    assert markdown.count("## Candidate HR-PILOT-") == 5
+    assert markdown.count("- [ ] ACCEPT") == 5
+    assert markdown.count("- [ ] HIGH") == 5
+    for code in REASON_CODES:
+        assert markdown.count(f"- [ ] {code}") == 5
+    for forbidden in (
+        "v3_score", "v2_score", "quality_score", "ground_truth", "model_id",
+        "secret-model", "prompt_id", "secret-prompt", "generation_condition_id",
+        "secret-condition", "selected", "highest", "prior_label",
+    ):
+        assert forbidden not in serialized_items
+
+
+def test_unreviewed_json_template_keeps_human_fields_null() -> None:
+    pack = build_pilot_review_pack(
+        _source_blind_pack(),
+        ["blind_001", "blind_002", "blind_003", "blind_004", "blind_005"],
+    )
+    template = build_review_template(pack)
+
+    assert template["schema_version"] == "1.0"
+    assert template["template_status"] == "UNREVIEWED"
+    assert template["human_review_performed"] is False
+    assert len(template["reviews"]) == 5
+    assert all(review["label"] is None for review in template["reviews"])
+    assert all(review["confidence"] is None for review in template["reviews"])
+    assert all(review["created_at"] is None for review in template["reviews"])
+    assert all(review["score_visible"] is False for review in template["reviews"])
+    assert all(review["reason_codes"] == [] for review in template["reviews"])
