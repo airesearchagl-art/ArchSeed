@@ -1,5 +1,10 @@
 # Policy 3 Shadow Quality Score Contract
 
+> Human-review preparation does not change this contract or formula. Policy v2 remains
+> production/default and v3 remains explicit `SHADOW`. See the
+> [Human Review Report](policy_3_human_review_report.md); its current human review count
+> is zero, so production re-promotion remains unavailable.
+
 ## Decision and scope
 
 - base commit: `8133945d03d345482b544613215804c3be238f4f`

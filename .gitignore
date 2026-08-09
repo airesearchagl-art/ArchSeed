@@ -31,4 +31,6 @@ generated/*.json
 generated/candidates/**/*.json
 draft_sessions/*.json
 draft_sessions/**/*.json
+draft_sessions/*.review-form.md
+draft_sessions/**/*.review-form.md
 !draft_sessions/.gitkeep
