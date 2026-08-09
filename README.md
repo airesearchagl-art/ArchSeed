@@ -376,6 +376,15 @@ Ranking is not implemented. See the
 [Policy 3 Shadow Score Report](docs/policy_3_production_score_report.md) and the
 [Policy 3 Quality Ground Truth Report](docs/policy_3_quality_ground_truth_report.md).
 
+Human Quality Review schema `1.0` and Analysis `0.11` provide an offline,
+score-hidden review workflow without changing the v3 formula. The blind pack hides
+Score, model, generation condition, selection status, and prior labels; imported
+reviews remain separate from deterministic Ground Truth. Human review is currently
+unperformed (`0` reviewers and `0` reviewed candidates), so Policy v3 remains
+`SHADOW`, production re-promotion is not ready, and Selection/Ranking remain
+unchanged. See the
+[Policy 3 Human Review Report](docs/policy_3_human_review_report.md).
+
 Independent ground-truth contract `1.0` is fixture/offline-only and is never
 required in production Candidate JSON. Analysis `0.10` compares deterministic
 `ACCEPT` / `REVIEW` / `REJECT` labels with v3 while separating label provenance,

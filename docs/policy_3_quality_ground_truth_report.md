@@ -1,5 +1,10 @@
 # Policy 3 Quality Ground Truth and Shadow Score Validation
 
+> Follow-up: Human Quality Review schema `1.0`, blind review workflow, and Analysis
+> `0.11` are documented in the [Human Review Report](policy_3_human_review_report.md).
+> Human review remains unperformed, so deterministic evidence is not represented as
+> human judgment.
+
 ## Decision and scope
 
 - base commit: `bf6586cb6bb5c8e59a18a6ac8df5b10da8525248`

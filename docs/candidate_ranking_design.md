@@ -1,5 +1,14 @@
 # Candidate Ranking Design Preconditions
 
+## 0.11 human-review preparation decision
+
+Human Quality Review schema `1.0` and a score-hidden 25-item workflow are available,
+but no human review has yet been performed. Analysis `0.11` therefore reports zero
+human labels and does not infer agreement or thresholds. Policy v3 must be redesigned
+and independently revalidated before any Selection proposal; Ranking remains deferred
+and unimplemented. See the
+[Policy 3 Human Review Report](policy_3_human_review_report.md).
+
 ## 0.9 shadow-score decision
 
 Policy 3 Score `3.0` remains shadow-only and is disconnected from Selection.

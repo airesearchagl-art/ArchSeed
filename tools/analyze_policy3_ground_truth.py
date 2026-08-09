@@ -340,28 +340,64 @@ def _geometry_summary(candidate: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def _opening_summary(candidate: dict[str, Any]) -> list[dict[str, Any]]:
+    building = candidate.get("building") if isinstance(candidate, dict) else None
+    openings = building.get("openings") if isinstance(building, dict) else None
+    if not isinstance(openings, list):
+        return []
+    fields = (
+        "level",
+        "wall",
+        "type",
+        "width_mm",
+        "height_mm",
+        "sill_height_mm",
+        "offset_mm",
+    )
+    return [
+        {field: opening.get(field) for field in fields}
+        for opening in openings
+        if isinstance(opening, dict)
+    ]
+
+
 def build_blind_review_pack(records: list[dict[str, Any]], *, limit: int = 25) -> dict[str, Any]:
     items = []
-    for record in sorted(records, key=lambda value: str(value.get("candidate_reference")))[:limit]:
+    for index, record in enumerate(
+        sorted(records, key=lambda value: str(value.get("candidate_reference")))[:limit],
+        start=1,
+    ):
         candidate = record.get("candidate")
+        candidate = candidate if isinstance(candidate, dict) else {}
         items.append(
             {
+                "blind_review_id": f"blind_{index:03d}",
                 "candidate_reference": record.get("candidate_reference"),
-                "model_id": record.get("model_id"),
-                "prompt_id": record.get("prompt_id"),
-                "generation_condition_id": record.get("generation_condition_id"),
-                "geometry_summary": _geometry_summary(candidate if isinstance(candidate, dict) else {}),
-                "warnings": record.get("opening_warning_codes", []),
-                "review_label": None,
-                "review_reason_codes": [],
+                "geometry_summary": _geometry_summary(candidate),
+                "opening_summary": _opening_summary(candidate),
+                "non_score_warnings": record.get("opening_warning_codes", []),
+                "review_input": {
+                    "label": None,
+                    "reason_codes": [],
+                    "confidence": None,
+                    "notes": "",
+                },
+                "score_hidden": True,
             }
         )
     return {
-        "review_pack_version": "1.0",
+        "blind_review_pack_schema_version": "1.0",
         "candidate_count": len(items),
         "blind_to_v3_score": True,
+        "score_hidden": True,
+        "model_hidden": True,
+        "generation_condition_hidden": True,
+        "prior_label_hidden": True,
         "human_review_performed": False,
-        "instructions": "Assign ACCEPT, REVIEW, or REJECT without consulting any Score output.",
+        "instructions": (
+            "Assign ACCEPT, REVIEW, or REJECT from geometry only. Do not consult "
+            "Score, model, generation condition, selection, or prior labels."
+        ),
         "items": items,
     }
 
