@@ -244,10 +244,11 @@ sessions. Policy 3 is reduced to position, spacing, and one dimension-dispersion
 component. Collision remains warning-only; completeness is a gate/status. See
 the [Policy 3 Readiness Report](policy_3_readiness_report.md).
 
-## 0.9 production connection
+## 0.9 shadow connection
 
-Policy 3 Score `3.0` consumes position, spacing, and dimension dispersion after
+Policy 3 shadow Score `3.0` consumes position, spacing, and dimension dispersion after
 explicit validation, completeness, and version gates. Collision remains
 warning-only, repair remains outside Score, and neither Score nor Metrics are
-connected to Selection or Ranking. Metric schema and tolerance are unchanged.
-See the [Policy 3 Production Score Report](policy_3_production_score_report.md).
+connected to Selection or Ranking. Its variance direction is not validated as
+quality semantics; Metric schema and tolerance are unchanged. See the
+[Policy 3 Shadow Score Report](policy_3_production_score_report.md).

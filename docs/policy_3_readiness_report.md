@@ -1,8 +1,9 @@
 # Candidate Diversity Validation and Policy 3 Readiness
 
-> Production update: Policy 3 Score `3.0` is implemented without Selection
-> connection. The final contract and 141-candidate offline reevaluation are in
-> the [Policy 3 Production Score Report](policy_3_production_score_report.md).
+> Shadow update: Policy 3 contract `3.0` is implemented only for explicit
+> diagnostic use. Production promotion is deferred after pathological fixtures
+> showed that duplicate/overlap candidates can receive maximum or near-maximum
+> totals. See the [Policy 3 Shadow Score Report](policy_3_production_score_report.md).
 > This document preserves the preceding design/readiness evidence.
 
 ## Scope and boundaries
@@ -128,13 +129,14 @@ the production selector remains generation order and trials are disconnected.
 
 ## Readiness and Ranking decision
 
-**Policy 3 production: conditionally ready to start after the optional moderate
-condition is documented and a metadata design review confirms the gate and
-component contract.** Start without Selection connection. Weights must not
-claim that arbitrary geometric variation is better quality.
+**Superseded decision:** this review considered production implementation
+conditionally ready, but the subsequent shadow implementation exposed an
+unvalidated `lower variance = higher score` preference. Production promotion
+is now deferred. Policy v2 remains production and Policy 3 remains explicit
+shadow-only without Selection connection.
 
-**Ranking: defer until after Policy 3 production and a separate Selection
-connection review.** Ranking is not implemented here.
+**Ranking: defer until after Policy 3 semantics are independently justified and
+a separate Selection connection review succeeds.** Ranking is not implemented.
 
 ## Limitations and next phase
 

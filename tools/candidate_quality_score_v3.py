@@ -35,12 +35,16 @@ def _clamp_unit(value: float) -> float:
     return max(0.0, min(1.0, value))
 
 
-def _metadata() -> dict[str, str]:
+def _metadata() -> dict[str, Any]:
     return {
         "quality_score_version": QUALITY_SCORE_VERSION,
         "scoring_policy_id": SCORING_POLICY_ID,
         "scoring_policy_version": SCORING_POLICY_VERSION,
         "breakdown_schema_version": BREAKDOWN_SCHEMA_VERSION,
+        "score_policy_status": "SHADOW",
+        "selection_eligible": False,
+        "ranking_eligible": False,
+        "quality_correctness_validated": False,
     }
 
 
@@ -131,7 +135,7 @@ def calculate_quality_score_v3(
     candidate_quality_metrics: Any,
     candidate_differentiation_metrics: Any,
 ) -> dict[str, Any]:
-    """Calculate deterministic Policy 3 score without affecting selection."""
+    """Calculate the diagnostic Policy 3 shadow score without affecting selection."""
     source_versions = _source_versions(
         opening_quality_metrics,
         candidate_quality_metrics,

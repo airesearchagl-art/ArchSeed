@@ -1,9 +1,9 @@
 # Candidate Quality Score Policy v2.1 Adjustment Design
 
-> Historical design note: production Policy 3 uses the reduced
+> Historical design note: Policy 3 shadow Score uses the reduced
 > position/spacing/dimension-dispersion contract, not the provisional formulas
 > below. See the
-> [Policy 3 Production Score Report](policy_3_production_score_report.md).
+> [Policy 3 Shadow Score Report](policy_3_production_score_report.md).
 
 ## Status
 

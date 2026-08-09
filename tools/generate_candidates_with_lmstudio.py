@@ -285,7 +285,7 @@ def _add_quality_metrics(record: dict[str, Any], candidate_path: Path) -> None:
     )
 
 
-def _add_quality_score(record: dict[str, Any], *, score_policy: str = "v3") -> None:
+def _add_quality_score(record: dict[str, Any], *, score_policy: str = "v2") -> None:
     if score_policy == "v2":
         score = calculate_quality_score(
             record.get("quality_metrics"),
@@ -331,7 +331,7 @@ def generate_candidates(
     candidate_variation_strategy: str = "identical",
     generation_condition_id: str | None = None,
     experiment_pair_id: str | None = None,
-    score_policy: str = "v3",
+    score_policy: str = "v2",
 ) -> dict[str, Any]:
     if not MIN_CANDIDATE_COUNT <= count <= MAX_CANDIDATE_COUNT:
         raise CandidateGenerationError(
@@ -639,6 +639,12 @@ def build_candidate_summary(session: dict[str, Any]) -> dict[str, Any]:
                 "score_warnings": candidate.get("score_warnings", []),
                 "source_metric_schema_versions": candidate.get(
                     "source_metric_schema_versions", {}
+                ),
+                "score_policy_status": candidate.get("score_policy_status"),
+                "selection_eligible": candidate.get("selection_eligible"),
+                "ranking_eligible": candidate.get("ranking_eligible"),
+                "quality_correctness_validated": candidate.get(
+                    "quality_correctness_validated"
                 ),
                 "quality_score_version": candidate.get(
                     "quality_score_version"
@@ -958,8 +964,8 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--score-policy",
         choices=SCORE_POLICIES,
-        default="v3",
-        help="Quality score policy saved per candidate (default: v3).",
+        default="v2",
+        help="Score policy saved per candidate (default: production v2; v3 is shadow).",
     )
     parser.add_argument(
         "--timeout",

@@ -1,15 +1,16 @@
 # Candidate Ranking Design Preconditions
 
-## 0.9 production-score decision
+## 0.9 shadow-score decision
 
-Policy 3 Score `3.0` is production for new Candidate Sessions but remains
-disconnected from Selection. On the same 49 candidates and 16 comparable
+Policy 3 Score `3.0` remains shadow-only and is disconnected from Selection.
+On the same 49 candidates and 16 comparable
 sessions, offline reevaluation reduced 100-point concentration from 79.59% to
 0%, top-score ties from 87.50% to 50.00%, and all-equal sessions from 81.25%
-to 37.50%. This supports a separate Selection-connection validation, not
-Ranking. Ranking remains deferred pending that validation, broader data,
-manipulation-risk review, and explicit thresholds. See the
-[Policy 3 Production Score Report](policy_3_production_score_report.md).
+to 37.50%. Those distribution changes do not prove quality correctness.
+Duplicate/overlap fixtures can score 100 or near 100 because lower variance is
+rewarded, so production promotion and Selection validation are deferred.
+Ranking remains deferred. See the
+[Policy 3 Shadow Score Report](policy_3_production_score_report.md).
 
 ## Current State
 
@@ -135,7 +136,7 @@ only production ordering.
 ## 0.8 timing decision
 
 The new design-only trials reduced all-equal sessions to 18.18% of 11 comparable
-sessions, but Ranking is still deferred. Policy 3 must first be implemented as a
-production Score without Selection connection, then undergo a separate
-Selection connection review. No Ranking order, threshold, or tie-breaker is
-introduced. See the [Policy 3 Readiness Report](policy_3_readiness_report.md).
+sessions, but Ranking is still deferred. The subsequent Policy 3 contract stays
+shadow-only until its quality semantics and pathological behavior are resolved.
+No Ranking order, threshold, or tie-breaker is introduced. See the
+[Policy 3 Readiness Report](policy_3_readiness_report.md).

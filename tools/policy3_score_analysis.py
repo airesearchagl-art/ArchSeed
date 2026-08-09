@@ -9,6 +9,46 @@ from typing import Any
 COMPONENT_NAMES = ("position", "spacing", "dimension_dispersion")
 
 
+def analyze_pathological_fixtures(
+    fixtures: dict[str, dict[str, Any]],
+) -> dict[str, Any]:
+    """Preserve diagnostic evidence without treating high scores as quality."""
+    output = {}
+    for name, candidate in sorted(fixtures.items()):
+        opening_metrics = candidate.get("opening_quality_metrics")
+        collision = (
+            opening_metrics.get("collision", {})
+            if isinstance(opening_metrics, dict)
+            else {}
+        )
+        output[name] = {
+            "final_validation_status": candidate.get("final_validation_status"),
+            "score_policy_status": candidate.get("score_policy_status"),
+            "score_status": candidate.get("score_status"),
+            "score_total": candidate.get("score_total"),
+            "score_gate": candidate.get("score_gate", {}),
+            "score_warnings": candidate.get("score_warnings", []),
+            "score_components": candidate.get("score_components", {}),
+            "collision_status": collision.get("calculation_status"),
+            "exact_duplicate_pair_count": collision.get(
+                "exact_duplicate_pair_count"
+            ),
+            "overlapping_pair_count": collision.get("overlapping_pair_count"),
+            "opening_metric_warnings": (
+                opening_metrics.get("warnings", [])
+                if isinstance(opening_metrics, dict)
+                else []
+            ),
+            "high_score_proves_quality": False,
+        }
+    return {
+        "policy_status": "SHADOW",
+        "quality_correctness_validated": False,
+        "fixture_count": len(output),
+        "fixtures": output,
+    }
+
+
 def _finite(value: Any) -> float | None:
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         return None
@@ -198,6 +238,12 @@ def analyze_policy3_scores(documents: list[dict[str, Any]]) -> dict[str, Any]:
         else "unreported"
         for record in records
     )
+    policy_status_counts = Counter(
+        record.get("score_policy_status")
+        if isinstance(record.get("score_policy_status"), str)
+        else "unreported"
+        for record in v3_records
+    )
     not_scored_reasons = Counter(
         record.get("score_status")
         for record in v3_records
@@ -220,6 +266,9 @@ def analyze_policy3_scores(documents: list[dict[str, Any]]) -> dict[str, Any]:
         "scored_candidate_count": len(scores),
         "not_scored_candidate_count": len(v3_records) - len(scores),
         "score_policy_version_distribution": dict(sorted(policy_counts.items())),
+        "score_policy_status_distribution": dict(
+            sorted(policy_status_counts.items())
+        ),
         "score_status_distribution": dict(sorted(status_counts.items())),
         "not_scored_reason_distribution": dict(sorted(not_scored_reasons.items())),
         "gate_reason_distribution": dict(sorted(gate_reason_counts.items())),
@@ -302,6 +351,8 @@ def analyze_policy3_scores(documents: list[dict[str, Any]]) -> dict[str, Any]:
         },
         "v2_vs_v3_comparison": {
             "status": "REQUIRES_SAME_CANDIDATE_OFFLINE_REEVALUATION",
+            "v3_policy_status": "SHADOW",
+            "quality_correctness_inferred_from_distribution": False,
             "production_ranking_created": False,
         },
     }

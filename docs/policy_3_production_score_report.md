@@ -1,4 +1,4 @@
-# Policy 3 Production Quality Score
+# Policy 3 Shadow Quality Score Contract
 
 ## Decision and scope
 
@@ -6,14 +6,21 @@
 - Quality Score / scoring policy version: `3.0`
 - policy ID: `archseed-policy3-spatial-quality`
 - breakdown schema: `3`; Analysis: `0.9`
+- policy status: `SHADOW`
+- production default: Policy v2
 - Selection connection: no; Ranking: not implemented
 
-Policy 3 is a deterministic, prompt-independent observation over saved geometry
-Metrics. It does not prove architectural quality, prompt conformance, code
-compliance, or constructability. New multiple-candidate generation uses v3 by
-default; `--score-policy v2` retains explicit Policy v2 calculation. Existing
-JSON is neither migrated nor assigned an inferred version. Baseline generation
-remains the production default and moderate sampling remains optional.
+Policy 3 is a deterministic, prompt-independent shadow observation over saved
+geometry Metrics. It does not prove architectural quality, prompt conformance,
+code compliance, or constructability. New multiple-candidate generation keeps
+production Policy v2 by default. Policy 3 runs only with explicit
+`--score-policy v3`. Existing JSON is neither migrated nor assigned an inferred
+version. Baseline generation remains the production default and moderate
+sampling remains optional.
+
+Production promotion is deferred because the formulas encode lower variance as
+higher score. That is an unvalidated uniformity preference, and pathological
+duplicate/overlap candidates can receive near-maximum or maximum totals.
 
 ## Contract and gate
 
@@ -23,6 +30,10 @@ Every result contains `quality_score_version`, `scoring_policy_id`,
 and `source_metric_schema_versions`. Compatibility aliases under
 `quality_score*` retain existing readers; the authoritative v3 gate outcome is
 `score_status`.
+
+Every v3 result also declares `score_policy_status: SHADOW`,
+`selection_eligible: false`, `ranking_eligible: false`, and
+`quality_correctness_validated: false`.
 
 Source versions are read, never inferred: Opening Metrics `1.0`, Candidate
 Quality Metrics `2.0`, and Candidate Differentiation Metrics `1.0`. A missing
@@ -47,7 +58,7 @@ never redistributed. Statuses are `SCORED`, `NOT_SCORED_INVALID`,
 
 ## Components and normalization
 
-The production choice is limited to three non-identical observations. Position
+The shadow trial is limited to three non-identical observations. Position
 and spacing describe different spatial relations; dimension dispersion
 describes size consistency and is not derived from location.
 
@@ -64,6 +75,11 @@ toward zero as a non-negative raw value grows. Negative variance/CV input is
 outside the raw domain and is not scored. These readiness transforms do
 not assert that uniform placement is universally good or that more diversity
 means more quality.
+
+Raw zero is the maximum for every component. The formulas therefore prefer
+minimum position dispersion, minimum spacing dispersion, and identical
+dimensions. This meaning is why the contract remains shadow-only; no arbitrary
+target, bell curve, collision penalty, or replacement formula is introduced.
 
 Completeness and validation are gates, not points. Repair is `OUTSIDE_SCORE`.
 Collision/duplicate diagnostics are warning-only and never change total.
@@ -89,7 +105,8 @@ Analysis `0.9` preserves prior fields and adds `policy3_score_analysis`:
 Mixed v2/v3 records remain major-version partitions. Missing versions remain
 `unversioned`. `tools/reevaluate_policy3_scores.py` recalculates v3 in memory
 without rewriting source JSON. Its pairwise order comparison is diagnostic,
-not a production Ranking.
+not a production Ranking. Lower concentration, more unique scores, and fewer
+ties are diagnostic only and do not establish quality correctness.
 
 ## Representative fixtures
 
@@ -100,6 +117,23 @@ success/failure; 0/1/multiple openings; unsupported wall; unresolved level;
 NaN/infinity; negative geometry; old v2; mixed v2/v3; missing/malformed
 version/score; ties; selected different from/equal to highest. Assertions cover
 status, gate, components, total, warnings, version, and unchanged selection.
+
+### Pathological shadow fixtures
+
+All fixtures remain Validator `VALID`, pass the v3 gate, and demonstrate the
+variance-minimization risk:
+
+| Fixture | v3 total | position / spacing / dimensions raw | Collision observation |
+| --- | ---: | --- | --- |
+| two identical duplicate openings | 100.000000 | 0 / 0 / 0 | duplicate pair 1; warning |
+| identical-size openings, offsets 1000/1200 mm | 99.960020 | 0.0001 / 0 / 0 | overlap pair 1; warning |
+| same-position window and door | 100.000000 | 0 / 0 / 0 | overlap pair 1; warning |
+| three perfectly uniform gaps | 90.637134 | position nonzero / 0 / 0 | no collision |
+| identical dimensions at varied positions | component 25/25 | dimensions raw 0 | no collision |
+
+Collision warnings do not alter the total. A high shadow score alongside a
+duplicate/overlap warning is evidence of unvalidated semantics, not evidence
+that the candidate is high quality.
 
 ## Offline real-data reevaluation
 
@@ -153,16 +187,20 @@ Only 49/141 candidates and 16/47 sessions support numeric comparison. The data
 does not sufficiently cover collisions, partial geometry, building types, or
 independent quality labels.
 
-## Acceptance and timing
+## Promotion decision and timing
 
-Production acceptance is met for deterministic/versioned contract, explicit
-missing gate, three fixed components, 0–100 bounds, v2/old-JSON compatibility,
-session persistence, concentration reduction, full Selection regression, and
-no Ranking implementation.
+Production promotion is **not accepted**. The contract is deterministic and
+versioned, but its direction encodes an unvalidated uniformity preference and
+is manipulable by repeated/overlapping geometry. Policy v2 remains production.
 
-**Selection readiness:** proceed only to a separate non-production connection
-validation after broader valid data, manipulation fixtures, and explicit
-thresholds. Selected/highest disagreement is expected because Score is unused.
+**Selection readiness:** not ready. Selected/highest disagreement is expected
+because Score is unused and is not a selector defect.
 
 **Ranking:** defer until after a Selection proposal and its validation. No
 score ordering, threshold, or tie-breaker is introduced here.
+
+Re-promotion requires a quality meaning that does not equate uniformity or
+diversity with quality, independently justified normalization/targets, explicit
+pathological and manipulation acceptance criteria, broader valid data with
+independent review labels, stable gate behavior, and a separate review before
+any Selection or Ranking connection.

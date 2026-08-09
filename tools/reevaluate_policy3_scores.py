@@ -196,6 +196,7 @@ def reevaluate(paths: list[Path], *, generated_at: str | None = None) -> dict[st
         "analysis_version": "0.9",
         "generated_at": generated_at or utc_now(),
         "offline_only": True,
+        "v3_policy_status": "SHADOW",
         "saved_json_rewritten": False,
         "input_file_count": len(paths),
         "parsed_file_count": len(documents),
@@ -210,6 +211,8 @@ def reevaluate(paths: list[Path], *, generated_at: str | None = None) -> dict[st
             "tie_reduction_is_sufficient_for_quality": False,
             "selected_highest_mismatch_is_a_bug": False,
             "production_ranking_created": False,
+            "shadow_score_promoted_to_production": False,
+            "unique_scores_imply_quality_improvement": False,
         },
     }
 

@@ -65,6 +65,10 @@ def test_complete_candidate_has_versioned_three_component_score() -> None:
     assert result["scoring_policy_id"] == "archseed-policy3-spatial-quality"
     assert result["scoring_policy_version"] == "3.0"
     assert result["breakdown_schema_version"] == "3"
+    assert result["score_policy_status"] == "SHADOW"
+    assert result["selection_eligible"] is False
+    assert result["ranking_eligible"] is False
+    assert result["quality_correctness_validated"] is False
     assert set(result["score_components"]) == {
         "position",
         "spacing",

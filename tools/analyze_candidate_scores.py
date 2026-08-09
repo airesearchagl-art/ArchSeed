@@ -250,6 +250,10 @@ def normalize_candidate_record(
             "scoring_policy_id": None,
             "scoring_policy_version": None,
             "breakdown_schema_version": None,
+            "score_policy_status": None,
+            "selection_eligible": None,
+            "ranking_eligible": None,
+            "quality_correctness_validated": None,
             "opening_quality_metrics": {},
             "candidate_quality_metrics": {},
             "candidate_quality_metrics_availability": "malformed",
@@ -433,6 +437,16 @@ def normalize_candidate_record(
             else None
         ),
         "breakdown_schema_version": candidate.get("breakdown_schema_version"),
+        "score_policy_status": (
+            candidate.get("score_policy_status")
+            if isinstance(candidate.get("score_policy_status"), str)
+            else None
+        ),
+        "selection_eligible": candidate.get("selection_eligible"),
+        "ranking_eligible": candidate.get("ranking_eligible"),
+        "quality_correctness_validated": candidate.get(
+            "quality_correctness_validated"
+        ),
         "opening_quality_metrics": opening_quality,
         "candidate_quality_metrics": candidate_quality_metrics,
         "candidate_quality_metrics_availability": (
@@ -2792,7 +2806,7 @@ def print_analysis_summary(report: dict[str, Any]) -> str:
             f"{display(differentiation['near_zero_variance_metrics'])}"
         ),
         "",
-        "Policy 3 production Score (not used for Selection):",
+        "Policy 3 shadow Score (diagnostic; not used for Selection):",
         f"Candidates: {policy3_scores['candidate_count']}",
         f"Scored: {policy3_scores['scored_candidate_count']}",
         f"Not scored: {policy3_scores['not_scored_candidate_count']}",
@@ -2808,7 +2822,7 @@ def print_analysis_summary(report: dict[str, Any]) -> str:
             "Selected/highest agreement rate: "
             f"{display(policy3_selection['agreement_rate'])}"
         ),
-        "Policy 3 score is not used for Selection.",
+        "Policy 3 shadow score is not production and is not used for Selection.",
         "",
         "Warnings:",
     ]
