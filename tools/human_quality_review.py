@@ -145,37 +145,151 @@ def import_review_document(source: str | Path | dict[str, Any] | list[Any]) -> l
     return validated
 
 
+def build_pilot_review_pack(
+    source_pack: dict[str, Any], selected_blind_ids: list[str]
+) -> dict[str, Any]:
+    if source_pack.get("blind_review_pack_schema_version") != "1.0":
+        raise ValueError("Unsupported blind review pack schema version.")
+    if len(selected_blind_ids) != 5 or len(set(selected_blind_ids)) != 5:
+        raise ValueError("Pilot review pack requires exactly five unique blind IDs.")
+    source_items = source_pack.get("items")
+    if not isinstance(source_items, list):
+        raise ValueError("Blind review pack must contain an items array.")
+    by_id = {
+        item.get("blind_review_id"): item
+        for item in source_items
+        if isinstance(item, dict)
+    }
+    missing = [blind_id for blind_id in selected_blind_ids if blind_id not in by_id]
+    if missing:
+        raise ValueError(f"Unknown blind review IDs: {', '.join(missing)}")
+    items = []
+    for index, blind_id in enumerate(selected_blind_ids, start=1):
+        source = by_id[blind_id]
+        items.append(
+            {
+                "blind_review_id": f"HR-PILOT-{index:03d}",
+                "source_blind_review_id": blind_id,
+                "candidate_reference": source.get("candidate_reference"),
+                "geometry_summary": source.get("geometry_summary"),
+                "opening_summary": source.get("opening_summary", []),
+                "non_score_warnings": source.get("non_score_warnings", []),
+                "score_hidden": True,
+            }
+        )
+    return {
+        "blind_review_pack_schema_version": "1.0",
+        "pilot_pack_version": "1.0",
+        "candidate_count": 5,
+        "score_hidden": True,
+        "model_hidden": True,
+        "prompt_hidden": True,
+        "generation_condition_hidden": True,
+        "selection_status_hidden": True,
+        "prior_label_hidden": True,
+        "deterministic_ground_truth_hidden": True,
+        "human_review_performed": False,
+        "selection_basis": "Geometry-pattern coverage only; no Score, model, or prior label used.",
+        "allowed_reason_codes": list(REASON_CODES),
+        "items": items,
+    }
+
+
+def build_review_template(
+    pack: dict[str, Any], *, reviewer_id: str = "reviewer_01"
+) -> dict[str, Any]:
+    if not _ANONYMOUS_REVIEWER.fullmatch(reviewer_id):
+        raise ValueError("reviewer_id must be an anonymous reviewer_* identifier.")
+    items = pack.get("items")
+    if not isinstance(items, list):
+        raise ValueError("Review pack must contain an items array.")
+    reviews = []
+    for item in items:
+        if not isinstance(item, dict):
+            raise ValueError("Review pack items must be objects.")
+        blind_id = item.get("blind_review_id")
+        candidate_reference = item.get("candidate_reference")
+        if not isinstance(blind_id, str) or not isinstance(candidate_reference, str):
+            raise ValueError("Review pack item is missing identifiers.")
+        reviews.append(
+            {
+                "schema_version": HUMAN_QUALITY_REVIEW_SCHEMA_VERSION,
+                "review_id": f"review_{blind_id}_round_1",
+                "candidate_reference": candidate_reference,
+                "reviewer_id": reviewer_id,
+                "reviewer_type": "human",
+                "review_round": 1,
+                "label": None,
+                "reason_codes": [],
+                "confidence": None,
+                "notes": "",
+                "score_visible": False,
+                "created_at": None,
+            }
+        )
+    return {
+        "schema_version": HUMAN_QUALITY_REVIEW_SCHEMA_VERSION,
+        "template_status": "UNREVIEWED",
+        "human_review_performed": False,
+        "reviews": reviews,
+    }
+
+
 def render_review_pack_markdown(pack: dict[str, Any]) -> str:
     lines = [
-        "# Blind Human Quality Review",
+        "# Human Blind Review Pilot",
         "",
-        "Score・model・generation condition・既存labelを参照せず、geometryのみで評価する。",
+        "候補を上から順に確認し、5件すべて終わってから結果を保存してください。",
+        "Score、model、generation condition、既存Ground Truthは確認しません。",
+        "意匠美、好み、法規適合、model品質、均等・不均等そのものは評価対象外です。",
+        "",
+        "Rubric: ACCEPTは重大懸念なし、REVIEWは人手判断または情報不足、",
+        "REJECTはduplicate・明確なoverlap・out-of-bounds・参照不整合・重大欠損です。",
         "",
     ]
     for item in pack.get("items", []):
+        geometry = item.get("geometry_summary", {})
         lines.extend([
-            f"## {item['blind_review_id']}",
+            f"## Candidate {item['blind_review_id']}",
             "",
-            f"Candidate: `{item['candidate_reference']}`",
+            "Geometry:",
             "",
-            f"Geometry: `{json.dumps(item['geometry_summary'], ensure_ascii=False, sort_keys=True)}`",
+            f"- footprint: `{json.dumps(geometry.get('footprint_mm'), ensure_ascii=False, sort_keys=True)}`",
+            f"- levels: `{geometry.get('level_count')}`",
+            f"- openings: `{geometry.get('opening_count')}`",
+            f"- candidate reference: `{item['candidate_reference']}`",
             "",
-            "Openings:",
+            "Wall/opening summary:",
             "",
         ])
         openings = item.get("opening_summary", [])
         if openings:
             lines.extend(f"- `{json.dumps(value, ensure_ascii=False, sort_keys=True)}`" for value in openings)
         else:
-            lines.append("- なし")
+            lines.append("- none")
         lines.extend([
             "",
-            f"Non-score warnings: `{json.dumps(item.get('non_score_warnings', []), ensure_ascii=False)}`",
+            "Non-score observations:",
             "",
-            "- Label: ACCEPT / REVIEW / REJECT",
-            "- Reason codes:",
-            "- Confidence: LOW / MEDIUM / HIGH",
-            "- Notes:",
+            f"- geometry warnings: `{json.dumps(item.get('non_score_warnings', []), ensure_ascii=False)}`",
+            "",
+            "Review:",
+            "",
+            "Label:",
+            "",
+            "- [ ] ACCEPT",
+            "- [ ] REVIEW",
+            "- [ ] REJECT",
+            "",
+            "Confidence:",
+            "",
+            "- [ ] LOW",
+            "- [ ] MEDIUM",
+            "- [ ] HIGH",
+            "",
+            "Reason codes:",
             "",
         ])
+        lines.extend(f"- [ ] {code}" for code in REASON_CODES)
+        lines.extend(["", "### Notes", "", "", ""])
     return "\n".join(lines)
