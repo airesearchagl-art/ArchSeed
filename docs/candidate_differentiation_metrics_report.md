@@ -234,3 +234,12 @@ remain unchanged. No saved JSON is migrated or assigned a guessed version.
 - retain collision as diagnostic until false-positive behavior is reviewed
 - reconsider Policy 3 only after meaningful, repeatable within-session
   differences are observed
+
+## 0.8 reduction update
+
+The 99-candidate follow-up produced 14 comparable sessions and Metric
+differences in 11. Position varied in 11 sessions, spacing in 3 of 11 sessions
+where spacing was comparable, and width/height/area dispersion in 4/6/6
+sessions. Policy 3 is reduced to position, spacing, and one dimension-dispersion
+component. Collision remains warning-only; completeness is a gate/status. See
+the [Policy 3 Readiness Report](policy_3_readiness_report.md).

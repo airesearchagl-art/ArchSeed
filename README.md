@@ -579,13 +579,18 @@ python tools/generate_candidates_with_lmstudio.py "small office with openings" -
 ```
 
 Candidate Session and Summary JSON record generation metadata plus raw,
-structural, and coarse SHA-256 fingerprints. Analysis report version `0.7`
-groups fingerprint diversity by session, model, prompt, and generation
-configuration. Fingerprints are observations only: they do not affect Quality
+structural, and coarse SHA-256 fingerprints. Analysis report version `0.8`
+groups fingerprint diversity by session, model, prompt, generation condition,
+and paired baseline comparison. Stable `--generation-condition-id` and
+`--experiment-pair-id` values make denominators and pairing explicit; resumable
+local-only matrices can use `tools/run_diversity_experiment.py`. Fingerprints
+are observations only: they do not affect Quality
 Score, the current `VALID`/no-repair/generation-order selector, or Ranking.
 Generated artifacts remain ignored by Git. See the
 [Candidate Generation Diversity Report](docs/candidate_generation_diversity_report.md)
 for canonicalization rules, seed formulas, experiment conditions, and limits.
+The final strategy and production gates are recorded in the
+[Policy 3 Readiness Report](docs/policy_3_readiness_report.md).
 
 ## v0.1 Scope
 

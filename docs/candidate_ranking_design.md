@@ -120,3 +120,11 @@ The combined 102-candidate review produced differentiation in only two of 21
 comparable sessions. All 12 fully scored design-only Policy 3 sessions retained
 top-score ties. Ranking therefore remains blocked; the current selector is the
 only production ordering.
+
+## 0.8 timing decision
+
+The new design-only trials reduced all-equal sessions to 18.18% of 11 comparable
+sessions, but Ranking is still deferred. Policy 3 must first be implemented as a
+production Score without Selection connection, then undergo a separate
+Selection connection review. No Ranking order, threshold, or tie-breaker is
+introduced. See the [Policy 3 Readiness Report](policy_3_readiness_report.md).

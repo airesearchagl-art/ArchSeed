@@ -65,9 +65,9 @@ def test_three_policy_proposals_are_design_only() -> None:
     assert report["not_for_ranking"] is True
     assert report["saved_scores_recalculated"] is False
     assert set(report["proposals"]) == {
-        "gate_position_spacing_dimensions",
-        "gate_position_spacing_dimensions_collision_diagnostic",
-        "gate_minimal_position_spacing",
+        "A_minimal_spatial",
+        "B_spatial_plus_dimensions",
+        "C_conservative_gate_spatial",
     }
     assert documents == original
 
@@ -76,7 +76,7 @@ def test_policy_trial_detects_session_difference_and_selection_agreement() -> No
     report = simulate(
         [{"candidates": [candidate(1, 0.0, selected=True), candidate(2, 0.1)]}]
     )
-    proposal = report["proposals"]["gate_position_spacing_dimensions"]
+    proposal = report["proposals"]["B_spatial_plus_dimensions"]
     assert proposal["candidate_count"] == 2
     assert proposal["unique_score_count"] == 2
     assert proposal["difference_session_rate"] == 1
@@ -92,8 +92,10 @@ def test_partial_metrics_are_not_scored_and_cannot_gain_from_missingness() -> No
     report = simulate(
         [{"candidates": [candidate(1, 0.0, selected=True), incomplete]}]
     )
+    assert report["proposals"]["A_minimal_spatial"]["candidate_count"] == 2
+    assert report["proposals"]["B_spatial_plus_dimensions"]["candidate_count"] == 2
+    assert report["proposals"]["C_conservative_gate_spatial"]["candidate_count"] == 1
     for proposal in report["proposals"].values():
-        assert proposal["candidate_count"] == 1
         assert proposal["partial_handling"] == "NOT_SCORED"
 
 
@@ -105,5 +107,5 @@ def test_minimal_proposal_uses_only_position_and_spacing() -> None:
     report = simulate(
         [{"candidates": [candidate(1, 0.0), incomplete_dimensions]}]
     )
-    assert report["proposals"]["gate_position_spacing_dimensions"]["candidate_count"] == 1
-    assert report["proposals"]["gate_minimal_position_spacing"]["candidate_count"] == 2
+    assert report["proposals"]["B_spatial_plus_dimensions"]["candidate_count"] == 1
+    assert report["proposals"]["A_minimal_spatial"]["candidate_count"] == 2

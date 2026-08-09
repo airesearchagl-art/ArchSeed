@@ -251,7 +251,7 @@ def test_analysis_report_preserves_fingerprint_diversity(tmp_path: Path) -> None
         prompt_id="prompt-a",
     )
     report = build_analysis_report([path], cwd=tmp_path)
-    assert report["analysis_version"] == "0.7"
+    assert report["analysis_version"] == "0.8"
     session = report["candidate_fingerprint_diversity"]["sessions"][0]["analysis"]
     assert session["raw_diversity_rate"] == 1.0
     assert session["coarse_diversity_rate"] == 0.0

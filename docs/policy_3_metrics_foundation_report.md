@@ -164,3 +164,12 @@ After adding local LM Studio data, the combined dataset reached 34 sessions and
 family, and the design-only proposals differed in one of 12 fully scored
 sessions. This reinforces the existing decision: adjust Metrics and revalidate
 before production Policy 3 work.
+
+## 0.8 readiness update
+
+New paired generation produced within-session variance across multiple prompts
+and two valid-producing local models. Completeness ratios remained fixed and
+are gates, footprint observations remain observational, and collision stays
+warning-only. Policy 3 production is now **conditionally ready to start** with
+position, spacing, and dimension dispersion, while disconnected from Selection.
+See the [Policy 3 Readiness Report](policy_3_readiness_report.md).

@@ -367,3 +367,11 @@ The later
 records production observations and design-only Policy 3 trials. Those trials
 do not change this document's Score v2/v2.1 boundary: weights, soft ranges,
 repair responsibility, and production Score metadata remain unchanged.
+
+## 0.8 boundary update
+
+The 33-session paired validation supports conditional Policy 3 production
+planning, but does not revise this v2.1 design. Score Policy v2, score metadata,
+weights, Selection, and repair responsibility remain unchanged. Reduced Policy
+3 candidates and trials are in the
+[Policy 3 Readiness Report](policy_3_readiness_report.md).

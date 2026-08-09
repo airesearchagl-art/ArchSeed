@@ -173,3 +173,13 @@ evidence remains insufficient because only one new prompt was completed across
 the condition matrix and validity regressed in several conditions. A
 fingerprint difference alone does not establish architectural quality,
 regulatory compliance, or a better candidate.
+
+## 0.8 validation update
+
+The follow-up executed 33 sessions / 99 candidates across six synthetic prompts
+and four exact local model IDs. Moderate sampling improved structural diversity
+in 4 of 8 baseline pairs, regressed in none, preserved paired VALID rate, and
+did not increase malformed output. Baseline remains default; moderate sampling
+is adopted as an optional condition. Moderate+increment is rejected as default
+because two pairs regressed in VALID rate. See the
+[Policy 3 Readiness Report](policy_3_readiness_report.md) for full denominators.

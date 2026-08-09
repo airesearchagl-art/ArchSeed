@@ -8,10 +8,10 @@ from typing import Any
 from uuid import uuid4
 
 try:
-    from tools.candidate_fingerprint import calculate_candidate_fingerprints
     from tools.candidate_differentiation_metrics import (
         calculate_candidate_differentiation_metrics,
     )
+    from tools.candidate_fingerprint import calculate_candidate_fingerprints
     from tools.candidate_opening_quality import (
         calculate_opening_quality_metrics,
     )
@@ -39,10 +39,10 @@ try:
         validate_llm_config,
     )
 except ModuleNotFoundError:
-    from candidate_fingerprint import calculate_candidate_fingerprints
     from candidate_differentiation_metrics import (
         calculate_candidate_differentiation_metrics,
     )
+    from candidate_fingerprint import calculate_candidate_fingerprints
     from candidate_opening_quality import calculate_opening_quality_metrics
     from candidate_policy3_metrics import calculate_policy3_foundation_metrics
     from candidate_quality import calculate_candidate_quality
@@ -312,6 +312,8 @@ def generate_candidates(
     seed_strategy: str = "server-default",
     seed_list: list[int] | None = None,
     candidate_variation_strategy: str = "identical",
+    generation_condition_id: str | None = None,
+    experiment_pair_id: str | None = None,
 ) -> dict[str, Any]:
     if not MIN_CANDIDATE_COUNT <= count <= MAX_CANDIDATE_COUNT:
         raise CandidateGenerationError(
@@ -396,6 +398,12 @@ def generate_candidates(
                 "final_validation_status": "INVALID",
             }
         candidate_record = _candidate_record(index, candidate_path, candidate_session)
+        candidate_record["generation_outcome"] = (
+            "completed" if generation_error is None else "failed"
+        )
+        candidate_record["generation_error_category"] = (
+            type(generation_error).__name__ if generation_error is not None else None
+        )
         candidate_record["generation_request_metadata"] = candidate_session.get(
             "generation_request_metadata", {}
         )
@@ -414,6 +422,7 @@ def generate_candidates(
         selected_candidate_path = selected["json_path"]
         import_command = build_import_command(best_candidate_path)
 
+    generated_at = utc_now()
     generation_metadata = {
         "generation_metadata_schema_version": GENERATION_METADATA_SCHEMA_VERSION,
         "endpoint_scope": "lmstudio_local_only",
@@ -434,6 +443,9 @@ def generate_candidates(
             else None
         ),
         "candidate_variation_strategy": candidate_variation_strategy,
+        "generation_condition_id": generation_condition_id,
+        "experiment_pair_id": experiment_pair_id,
+        "generated_at": generated_at,
         "max_output_tokens": validated_config.get("max_output_tokens"),
         "max_output_tokens_source": "config",
         "response_format": None,
@@ -465,7 +477,7 @@ def generate_candidates(
             else None
         ),
         "sketchup_import_command": import_command,
-        "created_at": utc_now(),
+        "created_at": generated_at,
         "notes": (
             "Candidates were generated and evaluated with the configured local "
             "LM Studio server. Architectural quality still requires visual review."
@@ -860,6 +872,14 @@ def build_parser() -> argparse.ArgumentParser:
         help="Prompt variation strategy (default: identical).",
     )
     parser.add_argument(
+        "--generation-condition-id",
+        help="Stable experiment condition identifier stored in generation metadata.",
+    )
+    parser.add_argument(
+        "--experiment-pair-id",
+        help="Stable paired-comparison identifier stored in generation metadata.",
+    )
+    parser.add_argument(
         "--timeout",
         type=float,
         default=DEFAULT_TIMEOUT_SECONDS,
@@ -901,6 +921,8 @@ def main(argv: list[str] | None = None) -> int:
             seed_strategy=args.seed_strategy,
             seed_list=args.seed_list,
             candidate_variation_strategy=args.candidate_variation_strategy,
+            generation_condition_id=args.generation_condition_id,
+            experiment_pair_id=args.experiment_pair_id,
         )
         summary = build_candidate_summary(session)
         if args.summary_json is not None:
