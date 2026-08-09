@@ -364,6 +364,7 @@ outside the shadow Score.
 python tools/generate_candidates_with_lmstudio.py "small office with openings" --count 3
 python tools/generate_candidates_with_lmstudio.py "small office with openings" --count 3 --score-policy v3
 python tools/reevaluate_policy3_scores.py "draft_sessions/**/*.candidates.session.json" --output draft_sessions/policy3-production.analysis.json
+python tools/analyze_policy3_ground_truth.py "draft_sessions/**/*.candidates.session.json" --output draft_sessions/policy3-ground-truth.analysis.json --review-pack draft_sessions/policy3-ground-truth.review-pack.json
 ```
 
 Explicit v3 results declare `score_policy_status: SHADOW`,
@@ -372,7 +373,17 @@ migrated. Analysis `0.9` retains v2/v3 concentration and tie diagnostics, but
 tie reduction and more unique values do not prove quality improvement. Score is
 not used by the unchanged `VALID`, no-repair, generation-order selector.
 Ranking is not implemented. See the
-[Policy 3 Shadow Score Report](docs/policy_3_production_score_report.md).
+[Policy 3 Shadow Score Report](docs/policy_3_production_score_report.md) and the
+[Policy 3 Quality Ground Truth Report](docs/policy_3_quality_ground_truth_report.md).
+
+Independent ground-truth contract `1.0` is fixture/offline-only and is never
+required in production Candidate JSON. Analysis `0.10` compares deterministic
+`ACCEPT` / `REVIEW` / `REJECT` labels with v3 while separating label provenance,
+pairwise agreement, pathological inversions, and manipulation diagnostics. The
+current result requires Score redesign: duplicate/overlap fixtures can remain
+Validator `VALID`, become ground-truth `REJECT`, and receive v3 `100`. No human
+review, production threshold, formula change, Selection connection, or Ranking
+is claimed.
 
 ## v0.7 Candidate Quality Score Policy v2
 

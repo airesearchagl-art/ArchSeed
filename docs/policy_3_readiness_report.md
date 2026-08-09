@@ -148,3 +148,14 @@ a separate Selection connection review succeeds.** Ranking is not implemented.
 - next: freeze the optional moderate contract, specify Policy 3 metadata without
   changing Score v2, implement Policy 3 without Selection connection, and rerun
   distributions before any Ranking work
+
+## 0.10 quality-ground-truth validation
+
+The next phase completed an independent operational rubric, 16 labeled
+fixtures, 10 manipulation cases, and a 122-candidate saved VALID analysis.
+Duplicate and complete-overlap fixtures were `REJECT` at v3 `100`; two
+ACCEPT-to-REJECT changes increased Score. Current Policy 3 therefore requires
+redesign and cannot re-enter production validation yet. The three-model VALID
+target was not met: two reported model IDs produced the evaluated VALID subset,
+so no cross-model generalization is made. See the
+[Policy 3 Quality Ground Truth Report](policy_3_quality_ground_truth_report.md).
