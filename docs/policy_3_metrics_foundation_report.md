@@ -1,5 +1,10 @@
 # Policy 3 Metrics Foundation Report
 
+> Historical foundation report: Candidate Quality Metrics schema `2.0` is now
+> the completeness gate for explicit Policy 3 shadow Score `3.0`; its schema is
+> unchanged. See the
+> [Policy 3 Shadow Score Report](policy_3_production_score_report.md).
+
 ## Status
 
 This report records the production Candidate Quality Metrics foundation and

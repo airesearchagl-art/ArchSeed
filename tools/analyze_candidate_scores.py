@@ -13,12 +13,14 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-ANALYSIS_VERSION = "0.8"
+ANALYSIS_VERSION = "0.9"
 
 try:
     from tools.generation_condition_analysis import analyze_generation_conditions
+    from tools.policy3_score_analysis import analyze_policy3_scores
 except ModuleNotFoundError:
     from generation_condition_analysis import analyze_generation_conditions
+    from policy3_score_analysis import analyze_policy3_scores
 KNOWN_SCORE_STATUSES = ("COMPLETE", "PARTIAL", "NOT_CALCULATED")
 RAW_REPAIR_STATUSES = (
     "NOT_NEEDED",
@@ -51,6 +53,9 @@ KNOWN_BREAKDOWN_ITEMS = (
     "repair_stability",
     "opening_completeness",
     "geometry_plausibility",
+    "position",
+    "spacing",
+    "dimension_dispersion",
 )
 POLICY3_METRIC_PATHS = {
     "footprint_perimeter_mm": ("footprint", "footprint_perimeter_mm"),
@@ -235,6 +240,20 @@ def normalize_candidate_record(
             "selected": False,
             "quality_score_breakdown": {},
             "quality_score_warnings": [],
+            "score_status": None,
+            "score_total": None,
+            "score_max": None,
+            "score_components": {},
+            "score_gate": {},
+            "score_warnings": [],
+            "source_metric_schema_versions": {},
+            "scoring_policy_id": None,
+            "scoring_policy_version": None,
+            "breakdown_schema_version": None,
+            "score_policy_status": None,
+            "selection_eligible": None,
+            "ranking_eligible": None,
+            "quality_correctness_validated": None,
             "opening_quality_metrics": {},
             "candidate_quality_metrics": {},
             "candidate_quality_metrics_availability": "malformed",
@@ -248,7 +267,7 @@ def normalize_candidate_record(
         }
 
     malformed = False
-    score_value = candidate.get("quality_score")
+    score_value = candidate.get("quality_score", candidate.get("score_total"))
     score = _finite_number(score_value)
     if score_value is not None and score is None:
         malformed = True
@@ -264,6 +283,30 @@ def normalize_candidate_record(
         malformed = True
     warnings = [_safe_text(item) for item in raw_warnings if isinstance(item, str)]
     if len(warnings) != len(raw_warnings):
+        malformed = True
+
+    score_total = _finite_number(candidate.get("score_total", score_value))
+    score_max = _finite_number(candidate.get("score_max"))
+    score_components = candidate.get("score_components", breakdown)
+    if not isinstance(score_components, dict):
+        score_components = {}
+        malformed = True
+    score_gate = candidate.get("score_gate", {})
+    if not isinstance(score_gate, dict):
+        score_gate = {}
+        malformed = True
+    raw_score_warnings = candidate.get("score_warnings", raw_warnings)
+    if not isinstance(raw_score_warnings, list):
+        raw_score_warnings = []
+        malformed = True
+    score_warnings = [
+        _safe_text(item) for item in raw_score_warnings if isinstance(item, str)
+    ]
+    source_metric_schema_versions = candidate.get(
+        "source_metric_schema_versions", {}
+    )
+    if not isinstance(source_metric_schema_versions, dict):
+        source_metric_schema_versions = {}
         malformed = True
 
     json_path = candidate.get("json_path")
@@ -292,6 +335,9 @@ def normalize_candidate_record(
     score_status = candidate.get("quality_score_status")
     if not isinstance(score_status, str):
         score_status = "UNKNOWN"
+    policy3_score_status = candidate.get("score_status")
+    if not isinstance(policy3_score_status, str):
+        policy3_score_status = None
 
     opening_quality = candidate.get("opening_quality_metrics", {})
     if not isinstance(opening_quality, dict):
@@ -373,6 +419,34 @@ def normalize_candidate_record(
         "selected": selected,
         "quality_score_breakdown": breakdown,
         "quality_score_warnings": warnings,
+        "score_status": policy3_score_status,
+        "score_total": score_total,
+        "score_max": score_max,
+        "score_components": score_components,
+        "score_gate": score_gate,
+        "score_warnings": score_warnings,
+        "source_metric_schema_versions": source_metric_schema_versions,
+        "scoring_policy_id": (
+            candidate.get("scoring_policy_id")
+            if isinstance(candidate.get("scoring_policy_id"), str)
+            else None
+        ),
+        "scoring_policy_version": (
+            candidate.get("scoring_policy_version")
+            if isinstance(candidate.get("scoring_policy_version"), str)
+            else None
+        ),
+        "breakdown_schema_version": candidate.get("breakdown_schema_version"),
+        "score_policy_status": (
+            candidate.get("score_policy_status")
+            if isinstance(candidate.get("score_policy_status"), str)
+            else None
+        ),
+        "selection_eligible": candidate.get("selection_eligible"),
+        "ranking_eligible": candidate.get("ranking_eligible"),
+        "quality_correctness_validated": candidate.get(
+            "quality_correctness_validated"
+        ),
         "opening_quality_metrics": opening_quality,
         "candidate_quality_metrics": candidate_quality_metrics,
         "candidate_quality_metrics_availability": (
@@ -2530,6 +2604,7 @@ def build_analysis_report(
         "generation_condition_comparison": analyze_generation_conditions(
             documents
         ),
+        "policy3_score_analysis": analyze_policy3_scores(documents),
         "reproducibility_metadata": {
             "input_order": "sorted_path_then_saved_candidate_order",
             "output_group_order": "lexicographically_sorted",
@@ -2564,6 +2639,9 @@ def print_analysis_summary(report: dict[str, Any]) -> str:
     raw_repairs = report["raw_repair_status_distribution"]
     raw_validations = report["raw_validation_status_distribution"]
     fingerprint_sessions = report["candidate_fingerprint_diversity"]["sessions"]
+    policy3_scores = report["policy3_score_analysis"]
+    policy3_ties = policy3_scores["tie_analysis"]
+    policy3_selection = policy3_scores["selected_vs_highest"]
 
     def display(value: Any) -> str:
         return "N/A" if value is None else str(value)
@@ -2727,6 +2805,24 @@ def print_analysis_summary(report: dict[str, Any]) -> str:
             "Near-zero-variance Metrics: "
             f"{display(differentiation['near_zero_variance_metrics'])}"
         ),
+        "",
+        "Policy 3 shadow Score (diagnostic; not used for Selection):",
+        f"Candidates: {policy3_scores['candidate_count']}",
+        f"Scored: {policy3_scores['scored_candidate_count']}",
+        f"Not scored: {policy3_scores['not_scored_candidate_count']}",
+        (
+            "Top-score tie rate: "
+            f"{display(policy3_ties['top_score_tie_rate'])}"
+        ),
+        (
+            "All-candidates-equal rate: "
+            f"{display(policy3_ties['all_candidates_equal_rate'])}"
+        ),
+        (
+            "Selected/highest agreement rate: "
+            f"{display(policy3_selection['agreement_rate'])}"
+        ),
+        "Policy 3 shadow score is not production and is not used for Selection.",
         "",
         "Warnings:",
     ]

@@ -1,6 +1,7 @@
 # Python
 __pycache__/
 .pytest_cache/
+draft_sessions/pytest-*/
 .venv/
 venv/
 
