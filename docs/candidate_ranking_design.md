@@ -12,6 +12,15 @@ rewarded, so production promotion and Selection validation are deferred.
 Ranking remains deferred. See the
 [Policy 3 Shadow Score Report](policy_3_production_score_report.md).
 
+## 0.10 independent-label decision
+
+Policy 3 failed independent fixture ordering: agreement was 2/23 (8.70%), and
+two manipulations moved from `ACCEPT` to `REJECT` while increasing v3. The
+formula must be redesigned and revalidated before a production review. These
+diagnostics are not Ranking, do not alter Best Candidate Selection, and do not
+define a threshold or tie-breaker. See the
+[Policy 3 Quality Ground Truth Report](policy_3_quality_ground_truth_report.md).
+
 ## Current State
 
 ArchSeed currently selects the best candidate in this order:

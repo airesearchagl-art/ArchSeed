@@ -204,3 +204,14 @@ diversity with quality, independently justified normalization/targets, explicit
 pathological and manipulation acceptance criteria, broader valid data with
 independent review labels, stable gate behavior, and a separate review before
 any Selection or Ranking connection.
+
+## 0.10 independent ground-truth result
+
+The subsequent independent validation fixed 16 synthetic acceptance fixtures
+and analyzed 122 deduplicated saved VALID candidates. Fixture pairwise agreement
+was 2/23 (8.70%); two manipulation cases worsened from `ACCEPT` to `REJECT`
+while v3 increased. ACCEPT and REJECT score ranges overlapped in both fixture
+and broader datasets. The current formula therefore requires redesign and is
+not ready for production re-promotion. Policy v2 remains production/default;
+v3 remains explicit `SHADOW` with no Selection or Ranking connection. See the
+[Policy 3 Quality Ground Truth Report](policy_3_quality_ground_truth_report.md).
